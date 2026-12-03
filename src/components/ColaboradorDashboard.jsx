@@ -192,7 +192,7 @@ function Indicadores({ emp, stats, ultimoReg, statusHoje, ferHoje, domHoje }) {
       </div>
 
       {/* Botão de bater ponto */}
-      {!domHoje && !ferHoje && !(sabadoHoje && !hasExpedienteSabado) && (
+      {!domHoje && !ferHoje && !(ehSabado(hoje) && !hasExpedienteSabado) && (
         <button className="btn-bater-ponto" onClick={() => setShowBaterPonto(true)}>
           <span className="bater-icon">⏱️</span>
           <span className="bater-text">Bater Ponto</span>
