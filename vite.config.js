@@ -1,16 +1,33 @@
+
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 
-const basePath = process.env.BASE_PATH || '/RFN-Controle_Ponto/';
+// Identifica quando estamos preparando o APK Android
+const isCapacitorBuild = process.env.CAPACITOR_BUILD === 'true';
 
-export default defineConfig({
-  base: basePath,
-  plugins: [
-    react(),
+// Site mantém seu caminho original.
+// Android utiliza caminhos relativos.
+const basePath = isCapacitorBuild
+  ? './'
+  : (process.env.BASE_PATH || '/RFN-Controle_Ponto/');
+
+// React será utilizado nos dois ambientes.
+const plugins = [
+  react()
+];
+
+// PWA continua funcionando na versão web.
+// No APK, não registramos service worker.
+if (!isCapacitorBuild) {
+  plugins.push(
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['favicon.svg', 'logo-rfn.svg', 'logo.png'],
+      includeAssets: [
+        'favicon.svg',
+        'logo-rfn.svg',
+        'logo.png'
+      ],
       manifest: {
         name: 'PontoFacil - RFNTecnologia',
         short_name: 'PontoFacil',
@@ -22,9 +39,18 @@ export default defineConfig({
         start_url: basePath,
         scope: basePath,
         icons: [
-          { src: 'logo.png', sizes: '512x512', type: 'image/png' }
+          {
+            src: 'logo.png',
+            sizes: '512x512',
+            type: 'image/png'
+          }
         ]
       }
-    }),
-  ],
+    })
+  );
+}
+
+export default defineConfig({
+  base: basePath,
+  plugins
 });
