@@ -8,7 +8,7 @@ import AlterarSenha from './AlterarSenha.jsx';
 import MinhasSolicitacoes from './MinhasSolicitacoes.jsx';
 import Configuracoes from './Configuracoes.jsx';
 import Ajuda from './Ajuda.jsx';
-import { getConfig } from '../data/config.js';
+import { getConfig, CONFIG } from '../data/config.js';
 import { getRegistros, addSolicitacao, addAtividade, getAtividades } from '../data/storage.js';
 import { ehFeriado, ehDomingo, ehSabado } from '../data/feriados.js';
 import { calcularMes, minutosParaHoras } from '../utils/calculos.js';
