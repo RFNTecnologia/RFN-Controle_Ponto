@@ -54,32 +54,67 @@ export async function initDB() {
     return;
   }
 
-  const [employees, records, holidays, requests, activities, settings] = await Promise.all([
+
+  const [
+    employees,
+    records,
+    holidays,
+    attendanceRecords,
+    requests,
+    activities,
+    settings
+  ] = await Promise.all([
     client.from('employees').select('id,data,auth_user_id'),
+
     client.from('time_records').select('id,employee_id,data'),
+
     client.from('custom_holidays').select('id,data'),
+
     client.from('attendance_records')
       .select(`
-    id,
-    employee_id,
-    mark_type,
-    marked_at,
-    location_lat,
-    location_lng,
-    location_accuracy_m,
-    photo_path,
-    nsr,
-    record_hash,
-    device_label,
-    device_platform
-  `)
+        id,
+        employee_id,
+        mark_type,
+        marked_at,
+        location_lat,
+        location_lng,
+        location_accuracy_m,
+        photo_path,
+        nsr,
+        record_hash,
+        device_label,
+        device_platform
+      `)
       .order('marked_at', { ascending: true }),
-    client.from('requests').select('id,employee_id,data').order('created_at', { ascending: false }),
-    client.from('activities').select('id,employee_id,data').order('created_at', { ascending: false }),
-    client.from('app_settings').select('data').eq('id', 'company').maybeSingle(),
+
+    client.from('requests')
+      .select('id,employee_id,data')
+      .order('created_at', { ascending: false }),
+
+    client.from('activities')
+      .select('id,employee_id,data')
+      .order('created_at', { ascending: false }),
+
+    client.from('app_settings')
+      .select('data')
+      .eq('id', 'company')
+      .maybeSingle(),
   ]);
-  for (const result of [employees, records, holidays, requests, activities, settings]) {
-    if (result.error) throw new Error(`Não foi possível carregar os dados: ${result.error.message}`);
+
+  for (const result of [
+    employees,
+    records,
+    holidays,
+    attendanceRecords,
+    requests,
+    activities,
+    settings
+  ]) {
+    if (result.error) {
+      throw new Error(
+        `Não foi possível carregar os dados: ${result.error.message}`
+      );
+    }
   }
 
   empregadosCache = (employees.data || []).map((row) => {
