@@ -3706,3 +3706,759 @@ textarea:focus {
     display: none !important;
   }
 }
+
+
+/* =====================================================================
+   PONTOFÁCIL — TEMA DARK PREMIUM
+   Camada de tema visual. Não altera componentes, rotas ou regras de negócio.
+   ===================================================================== */
+
+:root {
+  color-scheme: dark;
+  --bg: #0b1424;
+  --bg-dark: #081225;
+  --text: #e7eef9;
+  --text-light: #a6b5ca;
+  --surface: #17263d;
+  --border: #2b3d58;
+  --primary: #3b82f6;
+  --primary-dark: #2563eb;
+  --primary-light: #1b3558;
+  --success: #34d399;
+  --success-light: #123b36;
+  --danger: #fb7185;
+  --danger-light: #422331;
+  --warning: #fbbf24;
+  --warning-light: #44351b;
+  --holiday-light: #30264d;
+  --shadow: 0 12px 30px rgba(0, 0, 0, 0.22);
+  --shadow-lg: 0 24px 64px rgba(0, 0, 0, 0.42);
+}
+
+html,
+body {
+  background: #0b1424;
+  color: #e7eef9;
+}
+
+body {
+  background:
+    radial-gradient(ellipse at 12% 0%, rgba(37, 99, 235, 0.15), transparent 34%),
+    radial-gradient(ellipse at 90% 85%, rgba(14, 165, 233, 0.09), transparent 32%),
+    linear-gradient(145deg, #081225 0%, #0d1b30 52%, #101c31 100%);
+}
+
+/* Aplicativo do colaborador */
+.collab-app,
+.app,
+.main,
+.collab-main {
+  color: #e7eef9;
+  background: transparent;
+}
+
+.collab-app {
+  background:
+    radial-gradient(ellipse at 8% 8%, rgba(37, 99, 235, 0.12), transparent 36%),
+    linear-gradient(145deg, #091426 0%, #0e1b2f 55%, #111f35 100%);
+}
+
+.map-bg {
+  background:
+    radial-gradient(ellipse at 15% 10%, rgba(37, 99, 235, 0.19), transparent 38%),
+    radial-gradient(ellipse at 85% 82%, rgba(14, 165, 233, 0.12), transparent 36%),
+    linear-gradient(145deg, #091426 0%, #101d32 52%, #14233a 100%);
+}
+
+.map-bg::before {
+  background:
+    radial-gradient(ellipse at 28% 18%, rgba(96, 165, 250, 0.08), transparent 52%),
+    radial-gradient(ellipse at 76% 70%, rgba(56, 189, 248, 0.06), transparent 48%);
+}
+
+.map-overlay {
+  opacity: 0.20;
+  background:
+    linear-gradient(rgba(148, 163, 184, 0.055) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(148, 163, 184, 0.055) 1px, transparent 1px);
+  background-size: 48px 48px;
+}
+
+.collab-topbar {
+  background: rgba(12, 25, 44, 0.90);
+  border-bottom: 1px solid rgba(115, 148, 190, 0.16);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.24);
+  backdrop-filter: blur(18px);
+}
+
+.hamburger-btn:hover {
+  background: rgba(96, 165, 250, 0.12);
+}
+
+.hamburger-btn span {
+  background: #dbeafe;
+}
+
+.topbar-title {
+  color: #f1f5fb;
+}
+
+.topbar-user-badge {
+  background: linear-gradient(135deg, rgba(37, 99, 235, 0.22), rgba(14, 165, 233, 0.14));
+  color: #dbeafe;
+  border-color: rgba(96, 165, 250, 0.28);
+}
+
+.drawer {
+  background: linear-gradient(180deg, #101e34 0%, #0d192c 100%);
+  border-right: 1px solid rgba(148, 163, 184, 0.14);
+  box-shadow: 14px 0 42px rgba(0, 0, 0, 0.35);
+}
+
+.drawer-header {
+  background:
+    radial-gradient(circle at 90% 0%, rgba(59, 130, 246, 0.28), transparent 45%),
+    linear-gradient(145deg, #0a1730 0%, #102d54 100%);
+  border-bottom: 1px solid rgba(147, 197, 253, 0.14);
+}
+
+.drawer-user-info {
+  background: rgba(255, 255, 255, 0.035);
+  border-bottom-color: rgba(148, 163, 184, 0.13);
+}
+
+.drawer-user-name {
+  color: #f1f5f9;
+}
+
+.drawer-user-company {
+  color: #afbdd1;
+}
+
+.drawer-user-role {
+  color: #8295b0;
+}
+
+.drawer-item {
+  color: #b8c7da;
+}
+
+.drawer-item:hover {
+  color: #fff;
+  background: rgba(96, 165, 250, 0.10);
+}
+
+.drawer-item.active {
+  color: #eff6ff;
+  background: linear-gradient(100deg, rgba(37, 99, 235, 0.28), rgba(30, 64, 175, 0.18));
+  box-shadow: inset 0 0 0 1px rgba(96, 165, 250, 0.16);
+}
+
+.drawer-item.active::before {
+  background: #60a5fa;
+}
+
+.drawer-icon {
+  background: rgba(148, 163, 184, 0.10);
+  color: #b9cbea;
+}
+
+.drawer-item.active .drawer-icon {
+  background: rgba(59, 130, 246, 0.22);
+  color: #93c5fd;
+}
+
+.drawer-divider {
+  background: rgba(148, 163, 184, 0.15);
+}
+
+.drawer-sair {
+  color: #fda4af;
+}
+
+.drawer-sair:hover {
+  background: rgba(244, 63, 94, 0.12);
+  color: #fecdd3;
+}
+
+/* Painel, indicadores e cartões */
+.status-card,
+.stat-mini,
+.action-card,
+.card,
+.config-form,
+.admin-container .tab-content,
+.admin-container .help-box {
+  color: #e7eef9;
+  background: linear-gradient(145deg, rgba(27, 43, 67, 0.98), rgba(20, 34, 55, 0.98));
+  border: 1px solid rgba(123, 151, 186, 0.18);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.18);
+}
+
+.status-card h3,
+.card h3,
+.status-card h2,
+.page-header h1,
+.admin-container .admin-header h2,
+.admin-container .tab-content h3,
+.admin-container .tab-content .section-header h3 {
+  color: #f1f5fb;
+}
+
+.status-ok {
+  background: linear-gradient(135deg, rgba(16, 94, 73, 0.34), rgba(16, 62, 57, 0.40));
+  border-color: #34d399;
+  color: #a7f3d0;
+}
+
+.status-falta {
+  background: linear-gradient(135deg, rgba(127, 29, 29, 0.34), rgba(76, 24, 39, 0.42));
+  border-color: #fb7185;
+  color: #fecdd3;
+}
+
+.status-just {
+  background: linear-gradient(135deg, rgba(120, 83, 20, 0.34), rgba(74, 55, 22, 0.42));
+  border-color: #fbbf24;
+  color: #fde68a;
+}
+
+.status-pending {
+  background: rgba(71, 85, 105, 0.20);
+  border-color: #64748b;
+  color: #cbd5e1;
+}
+
+.status-holiday {
+  background: rgba(91, 33, 182, 0.20);
+  border-color: #a78bfa;
+  color: #ddd6fe;
+}
+
+.status-badge.ok {
+  background: #059669;
+  color: #ecfdf5;
+}
+
+.status-badge.danger {
+  background: #be123c;
+  color: #fff1f2;
+}
+
+.status-badge.warn {
+  background: #a16207;
+  color: #fffbeb;
+}
+
+.mini-label,
+.stat-label,
+.subtitle,
+.text-muted {
+  color: #9fb0c8;
+}
+
+.mini-value,
+.stat-value {
+  color: #f1f5f9;
+}
+
+.mini-value.ok,
+.stat-value.ok {
+  color: #4adea8;
+}
+
+.mini-value.danger,
+.stat-value.danger {
+  color: #fb8193;
+}
+
+.stat-value.warn {
+  color: #fbbf24;
+}
+
+.action-card {
+  color: #d8e4f4;
+}
+
+.action-card:hover {
+  background: linear-gradient(145deg, #223958, #1b2d48);
+  border-color: rgba(96, 165, 250, 0.45);
+}
+
+.action-icon {
+  background: linear-gradient(145deg, rgba(37, 99, 235, 0.24), rgba(14, 165, 233, 0.13));
+  color: #93c5fd;
+}
+
+.btn-bater-ponto {
+  background: linear-gradient(115deg, #2563eb 0%, #1d4ed8 48%, #0e7490 100%);
+  border-color: rgba(147, 197, 253, 0.28);
+  color: #fff;
+  box-shadow: 0 10px 28px rgba(37, 99, 235, 0.28);
+}
+
+.btn-bater-ponto:hover {
+  background: linear-gradient(115deg, #3b82f6 0%, #2563eb 48%, #0891b2 100%);
+}
+
+/* Área administrativa */
+.sidebar {
+  background:
+    radial-gradient(circle at 85% 0%, rgba(37, 99, 235, 0.22), transparent 34%),
+    linear-gradient(180deg, #081529 0%, #0e203a 54%, #0a172b 100%);
+  border-right-color: rgba(148, 163, 184, 0.13);
+}
+
+.sidebar-brand,
+.sidebar-footer {
+  border-color: rgba(148, 163, 184, 0.14);
+}
+
+.empresa,
+.user-role,
+.user-meta {
+  color: #9fb0c8;
+}
+
+.nav-item {
+  color: #bdcbe0;
+}
+
+.nav-item:hover {
+  background: rgba(96, 165, 250, 0.10);
+  color: #fff;
+}
+
+.nav-item.active {
+  background: linear-gradient(100deg, #2563eb 0%, #1e40af 100%);
+  color: #fff;
+  box-shadow: 0 7px 20px rgba(37, 99, 235, 0.25);
+}
+
+.main {
+  background:
+    radial-gradient(ellipse at 78% 0%, rgba(37, 99, 235, 0.10), transparent 34%),
+    linear-gradient(145deg, #0b1424 0%, #101d31 55%, #122039 100%);
+}
+
+.page-header h1,
+.admin-header h2,
+.section-header h3,
+.placeholder-page h2 {
+  color: #f1f5fb;
+}
+
+.card,
+.config-form {
+  border-color: rgba(123, 151, 186, 0.18);
+}
+
+.card h3,
+.config-form h3 {
+  color: #eaf1fb;
+}
+
+/* Abas e tabelas administrativas */
+.admin-container .tab {
+  background: #17263d;
+  border-color: #30435f;
+  color: #c3d1e4;
+}
+
+.admin-container .tab:hover,
+.admin-container .tab.active {
+  background: linear-gradient(110deg, #2563eb, #1d4ed8);
+  border-color: #3b82f6;
+  color: #fff;
+}
+
+.admin-container .tab-content {
+  background: linear-gradient(145deg, #17263d, #142239);
+  border-color: #2b3d58;
+}
+
+.admin-container .tab-content label,
+.admin-container .tab-content p,
+.admin-container .tab-content th,
+.admin-container .tab-content td,
+.admin-container .tab-content h4,
+.admin-container .tab-content span {
+  color: #d4dfed;
+}
+
+.admin-container .tab-content .text-muted {
+  color: #9fb0c8;
+}
+
+.admin-container .admin-table,
+.admin-table {
+  background: #15243a;
+  border-color: #2b3d58;
+}
+
+.admin-container .admin-table th,
+.admin-table th,
+.folha-tabela th {
+  background: #20334f;
+  color: #c7d7eb;
+  border-bottom-color: #354965;
+}
+
+.admin-container .admin-table td,
+.admin-table td,
+.folha-tabela td {
+  background: #17263d;
+  color: #dbe6f4;
+  border-bottom-color: #2b3d58;
+}
+
+.admin-container .admin-table tr:hover td,
+.admin-table tr:hover td {
+  background: #1d304c;
+}
+
+.admin-container .help-box {
+  background: #1a2b44;
+  border-color: #30445f;
+  color: #dbe6f4;
+}
+
+/* Folha e histórico de ponto */
+.folha-professional,
+.folha-container,
+.historico-container {
+  color: #e7eef9;
+}
+
+.folha-professional {
+  background: #15243a;
+  border-color: #2b3d58;
+  box-shadow: var(--shadow);
+}
+
+.fp-header {
+  background: linear-gradient(120deg, #172b49, #203b60);
+  border-bottom-color: #354965;
+}
+
+.fp-company,
+.fp-employee-name {
+  color: #f1f5f9;
+}
+
+.fp-document,
+.fp-meta-item {
+  color: #a9bad0;
+}
+
+.fp-employee-card {
+  background: #15243a;
+  border-bottom-color: #2b3d58;
+}
+
+.folha-tabela {
+  background: #15243a;
+}
+
+.linha-ok {
+  background: #172b3b;
+}
+
+.linha-falta {
+  background: #3d2430;
+}
+
+.linha-justificado {
+  background: #3d321e;
+}
+
+.linha-feriado {
+  background: #302849;
+}
+
+.linha-descanso {
+  background: #1c2b40;
+}
+
+.linha-nao-util {
+  color: #a6b5ca;
+}
+
+.badge-ok {
+  background: #123b36;
+  color: #a7f3d0;
+}
+
+.badge-danger {
+  background: #422331;
+  color: #fecdd3;
+}
+
+.badge-warn {
+  background: #44351b;
+  color: #fde68a;
+}
+
+.badge-holiday {
+  background: #30264d;
+  color: #ddd6fe;
+}
+
+.badge-muted {
+  background: #26364d;
+  color: #cbd5e1;
+}
+
+/* Campos, formulários e botões */
+input,
+select,
+textarea,
+.login-field input,
+.config-form .form-group input {
+  background: #101e33;
+  border-color: #344965;
+  color: #e7eef9;
+}
+
+input::placeholder,
+textarea::placeholder,
+.login-field input::placeholder {
+  color: #8295b0;
+}
+
+input:focus,
+select:focus,
+textarea:focus,
+.login-field input:focus {
+  background: #14243b;
+  border-color: #60a5fa;
+  color: #f8fafc;
+  box-shadow: 0 0 0 4px rgba(59, 130, 246, 0.17);
+}
+
+select option {
+  background: #17263d;
+  color: #e7eef9;
+}
+
+.form-group label,
+.config-form .form-group label {
+  color: #b9c9dd;
+}
+
+.readonly-field {
+  background: #1b2b43;
+  border-color: #344965;
+  color: #c7d5e7;
+}
+
+.btn-secondary {
+  background: #243650;
+  border-color: #3a506e;
+  color: #e2eaf5;
+}
+
+.btn-secondary:hover {
+  background: #304764;
+  border-color: #54749b;
+  color: #fff;
+}
+
+.btn-primary,
+.login-submit {
+  background: linear-gradient(120deg, #347cf0, #2356c7 60%, #155e9c);
+  color: #fff;
+}
+
+.btn-primary:hover:not(:disabled),
+.login-submit:hover:not(:disabled) {
+  background: linear-gradient(120deg, #4a91ff, #2d6ce6 60%, #0e7490);
+}
+
+.btn-radio {
+  background: #1b2b43;
+  border-color: #3a506e;
+  color: #d6e2f1;
+}
+
+.btn-radio:hover {
+  border-color: #60a5fa;
+}
+
+.btn-radio.active {
+  background: linear-gradient(110deg, #2563eb, #1d4ed8);
+  border-color: #60a5fa;
+  color: #fff;
+}
+
+/* Modal, câmera e localização */
+.modal-overlay {
+  background: rgba(2, 8, 20, 0.78);
+  backdrop-filter: blur(9px);
+}
+
+.modal {
+  background: linear-gradient(145deg, #1a2a43 0%, #142239 100%);
+  border: 1px solid rgba(148, 163, 184, 0.20);
+  color: #e7eef9;
+  box-shadow: 0 28px 90px rgba(0, 0, 0, 0.52);
+}
+
+.modal-header h3 {
+  color: #f1f5f9;
+}
+
+.btn-close {
+  background: #263851;
+  border-color: #3a506e;
+  color: #dbeafe;
+}
+
+.btn-close:hover {
+  background: #3b2635;
+  color: #fecdd3;
+}
+
+.modal-actions {
+  border-top-color: #30435d;
+}
+
+.camera-box {
+  background: #050b16;
+  border-color: #3a506e;
+}
+
+.camera-erro,
+.gps-erro {
+  color: #fda4af;
+  background: rgba(127, 29, 29, 0.18);
+}
+
+.gps-ok {
+  background: #123b36;
+  border-color: #246b58;
+  color: #a7f3d0;
+}
+
+.success-msg {
+  background: #123b36;
+  color: #a7f3d0;
+  border: 1px solid #246b58;
+}
+
+.error-msg,
+.login-error {
+  background: #422331;
+  border-color: #7f3349;
+  color: #fecdd3;
+}
+
+/* Login com fundo escuro e painel de formulário integrado */
+.login-page {
+  background:
+    radial-gradient(ellipse at 85% 15%, rgba(37, 99, 235, 0.16), transparent 38%),
+    linear-gradient(145deg, #081225 0%, #101e34 56%, #14233a 100%);
+}
+
+.login-brand {
+  background:
+    radial-gradient(circle at 15% 82%, rgba(59, 130, 246, 0.30), transparent 42%),
+    linear-gradient(145deg, #071329 0%, #102b50 58%, #143c70 100%);
+}
+
+.login-form-side {
+  background: transparent;
+}
+
+.login-form-header h2 {
+  color: #f1f5f9;
+}
+
+.login-form-header p,
+.login-subtitle {
+  color: #a9bad0;
+}
+
+.login-field label {
+  color: #c7d5e7;
+}
+
+.login-forgot {
+  color: #a9bad0;
+}
+
+.login-forgot:hover {
+  color: #93c5fd;
+}
+
+.login-hint {
+  color: #91a4bd;
+}
+
+.login-message.ok {
+  background: #123b36;
+  border-color: #246b58;
+  color: #a7f3d0;
+}
+
+.login-message.error {
+  background: #422331;
+  border-color: #7f3349;
+  color: #fecdd3;
+}
+
+/* Destaques, divisores e pequenos componentes */
+.divider,
+hr,
+.drawer-divider {
+  border-color: #2b3d58;
+}
+
+.help-list,
+.placeholder-page,
+.tab-content,
+.admin-container {
+  color: #d5e0ef;
+}
+
+a {
+  color: #93c5fd;
+}
+
+a:hover {
+  color: #bfdbfe;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline-color: rgba(96, 165, 250, 0.58);
+}
+
+/* Mantém documentos impressos claros e legíveis */
+@media print {
+  :root {
+    color-scheme: light;
+  }
+
+  body,
+  .admin-container,
+  .main,
+  .collab-app,
+  .folha-professional,
+  .folha-tabela,
+  .folha-tabela td {
+    background: #fff !important;
+    color: #000 !important;
+  }
+
+  .sidebar,
+  .drawer,
+  .collab-topbar,
+  .sidebar-footer,
+  .admin-header-actions {
+    display: none !important;
+  }
+}
