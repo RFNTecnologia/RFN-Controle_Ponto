@@ -25,11 +25,41 @@ const PROXIMA_ETAPA = {
   saida: null,
 };
 
+// Monta a área do mapa em torno das coordenadas do GPS.
+// O marcador é fornecido pelo próprio mapa incorporado do OpenStreetMap.
+function criarUrlMapa(lat, lng, precisao = 50) {
+  const margemMetros = Math.max(180, Math.min(900, Number(precisao || 50) * 8));
+  const margemLat = margemMetros / 111320;
+  const fatorLongitude = Math.max(0.25, Math.cos((lat * Math.PI) / 180));
+  const margemLng = margemMetros / (111320 * fatorLongitude);
+
+  const bbox = [
+    lng - margemLng,
+    lat - margemLat,
+    lng + margemLng,
+    lat + margemLat,
+  ].map((valor) => valor.toFixed(6)).join(',');
+
+  const params = new URLSearchParams({
+    bbox,
+    layer: 'mapnik',
+    marker: `${lat},${lng}`,
+  });
+
+  return `https://www.openstreetmap.org/export/embed.html?${params.toString()}`;
+}
+
+function criarLinkMapaCompleto(lat, lng) {
+  return `https://www.openstreetmap.org/?mlat=${encodeURIComponent(lat)}&mlon=${encodeURIComponent(lng)}#map=18/${encodeURIComponent(lat)}/${encodeURIComponent(lng)}`;
+}
+
 // Bater ponto modal
 export default function BaterPonto({ emp, onClose }) {
   const [foto, setFoto] = useState(null);
   const [processando, setProcessando] = useState(false);
   const [msg, setMsg] = useState('');
+  const [gpsCapturadoEm, setGpsCapturadoEm] = useState(null);
+  const [mapaFalhou, setMapaFalhou] = useState(false);
   const videoRef = useRef(null);
 
   const { pos, erro: geoErro, solicitar: solicitarGeo } = useGeolocation();
@@ -55,6 +85,15 @@ export default function BaterPonto({ emp, onClose }) {
   useEffect(() => {
     if (!jornadaEncerrada) iniciar();
   }, [jornadaEncerrada, iniciar]);
+
+  useEffect(() => {
+    if (pos) {
+      setGpsCapturadoEm(new Date());
+      setMapaFalhou(false);
+    } else {
+      setGpsCapturadoEm(null);
+    }
+  }, [pos]);
 
   const handleCapturar = async () => {
     const f = await capturar();
@@ -156,6 +195,9 @@ export default function BaterPonto({ emp, onClose }) {
     );
   }
 
+  const urlMapa = pos ? criarUrlMapa(pos.lat, pos.lng, pos.acc) : null;
+  const linkMapaCompleto = pos ? criarLinkMapaCompleto(pos.lat, pos.lng) : null;
+
   return (
     <div className="modal-overlay" onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div className="modal modal-lg">
@@ -244,23 +286,139 @@ export default function BaterPonto({ emp, onClose }) {
             </div>
           </div>
 
-          {/* GPS */}
+          {/* GPS e mapa real */}
           <div className="form-group">
-            <label>📍 Localização</label>
+            <label>📍 Localização do dispositivo</label>
             <div className="gps-box">
               {!pos && !geoErro && (
                 <button type="button" className="btn-secondary" onClick={solicitarGeo}>
                   📍 Obter Localização
                 </button>
               )}
-              {geoErro && <div className="gps-erro">⚠️ {geoErro}</div>}
+
+              {geoErro && (
+                <div className="gps-erro">
+                  ⚠️ {geoErro}
+                  <button type="button" className="btn-secondary" onClick={solicitarGeo}>
+                    Tentar novamente
+                  </button>
+                </div>
+              )}
+
               {pos && (
-                <div className="gps-ok">
-                  <span>✓ Localização capturada</span>
-                  <span className="text-muted">
-                    {pos.lat.toFixed(6)}, {pos.lng.toFixed(6)}
-                  </span>
-                  {pos.acc && <span className="text-muted"> (±{Math.round(pos.acc)}m)</span>}
+                <div
+                  className="gps-map-card"
+                  style={{
+                    overflow: 'hidden',
+                    borderRadius: '14px',
+                    border: '1px solid rgba(148, 163, 184, 0.22)',
+                    background: 'linear-gradient(145deg, #12223a 0%, #1b304d 100%)',
+                    color: '#f1f5f9',
+                    boxShadow: '0 10px 28px rgba(0, 0, 0, 0.22)',
+                  }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '12px',
+                      padding: '14px 16px',
+                    }}
+                  >
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                      <span style={{ color: '#93c5fd', fontSize: '10px', fontWeight: 800, letterSpacing: '0.12em' }}>
+                        MAPA DA LOCALIZAÇÃO
+                      </span>
+                      <strong style={{ fontSize: '14px' }}>Posição do dispositivo</strong>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      onClick={solicitarGeo}
+                      disabled={processando}
+                      style={{ padding: '8px 11px', fontSize: '12px', whiteSpace: 'nowrap' }}
+                    >
+                      ↻ Atualizar GPS
+                    </button>
+                  </div>
+
+                  {!mapaFalhou ? (
+                    <div style={{ position: 'relative', width: '100%', height: '260px', background: '#e8e5dc' }}>
+                      <iframe
+                        key={`${pos.lat}-${pos.lng}`}
+                        title="Mapa da localização atual do colaborador"
+                        src={urlMapa}
+                        width="100%"
+                        height="260"
+                        loading="lazy"
+                        referrerPolicy="no-referrer-when-downgrade"
+                        onError={() => setMapaFalhou(true)}
+                        style={{ display: 'block', width: '100%', height: '260px', border: 0 }}
+                      />
+                    </div>
+                  ) : (
+                    <div
+                      style={{
+                        minHeight: '150px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '8px',
+                        padding: '20px',
+                        textAlign: 'center',
+                        background: '#172941',
+                      }}
+                    >
+                      <span style={{ fontSize: '28px' }}>🗺️</span>
+                      <strong>Mapa temporariamente indisponível</strong>
+                      <span style={{ color: '#a9b8ce', fontSize: '12px' }}>
+                        O GPS foi capturado normalmente. A conexão com o mapa não altera o registro da localização.
+                      </span>
+                      <button type="button" className="btn-secondary" onClick={() => setMapaFalhou(false)}>
+                        Tentar carregar o mapa
+                      </button>
+                    </div>
+                  )}
+
+                  <div style={{ padding: '14px 16px', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                      <span style={{ color: '#a9b8ce', fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+                        Precisão do GPS
+                      </span>
+                      <strong style={{ fontSize: '17px' }}>±{Math.round(pos.acc)} metros</strong>
+                    </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                      <span style={{ color: '#a9b8ce', fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+                        Capturado em
+                      </span>
+                      <strong style={{ fontSize: '13px' }}>
+                        {gpsCapturadoEm
+                          ? gpsCapturadoEm.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'medium' })
+                          : 'Agora'}
+                      </strong>
+                    </div>
+                    <div style={{ gridColumn: '1 / -1', display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                      <span style={{ color: '#a9b8ce', fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+                        Coordenadas GPS
+                      </span>
+                      <span style={{ fontSize: '12px', color: '#e2e8f0', fontVariantNumeric: 'tabular-nums' }}>
+                        {pos.lat.toFixed(6)}, {pos.lng.toFixed(6)}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div style={{ padding: '0 16px 14px' }}>
+                    <a
+                      href={linkMapaCompleto}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{ color: '#93c5fd', fontSize: '12px', fontWeight: 600, textDecoration: 'none' }}
+                    >
+                      Abrir mapa em tela maior ↗
+                    </a>
+                  </div>
                 </div>
               )}
             </div>
