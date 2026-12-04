@@ -9,6 +9,21 @@ let atividadesCache = [];
 
 const ATTENDANCE_BUCKET = 'attendance-evidence';
 
+// Conversão entre os tipos oficiais do Supabase e os tipos usados pelo React.
+const TIPO_MARCA_BANCO_PARA_APP = {
+  entry: 'entrada',
+  break_start: 'saida_intervalo',
+  break_end: 'volta_intervalo',
+  exit: 'saida',
+};
+
+const TIPO_MARCA_APP_PARA_BANCO = {
+  entrada: 'entry',
+  saida_intervalo: 'break_start',
+  volta_intervalo: 'break_end',
+  saida: 'exit',
+};
+
 function requireSupabase() {
   if (!supabase) {
     throw new Error('A conexão com o Supabase não está configurada.');
@@ -130,11 +145,7 @@ export async function initDB() {
   const registrosOficiais = (attendanceRecords.data || []).map((row) => ({
     id: row.id,
     idEmpregado: employeeIdByAuth.get(row.employee_id) || row.employee_id,
-    tipo: row.mark_type === 'entry'
-      ? 'entrada'
-      : row.mark_type === 'exit'
-        ? 'saida'
-        : row.mark_type,
+    tipo: TIPO_MARCA_BANCO_PARA_APP[row.mark_type] || row.mark_type,
     dataHora: row.marked_at,
     localizacao: {
       lat: Number(row.location_lat),
@@ -419,12 +430,7 @@ export async function addAttendanceRecord({
     throw new Error('O funcionário não corresponde ao usuário autenticado.');
   }
 
-  const tipos = {
-    entrada: 'entry',
-    saida: 'exit',
-  };
-
-  const markType = tipos[tipo];
+  const markType = TIPO_MARCA_APP_PARA_BANCO[tipo];
 
   if (!markType) {
     throw new Error('Tipo de marcação inválido.');

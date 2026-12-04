@@ -5,6 +5,13 @@ import { getRegistros } from '../data/storage.js';
 // Re-export para compatibilidade com componentes
 export { ehDomingo, ehFeriado, ehSabado, diaUtil, todosFeriados };
 
+const TIPOS_MARCACAO_PONTO = [
+  'entrada',
+  'saida_intervalo',
+  'volta_intervalo',
+  'saida',
+];
+
 // Converte HH:MM para minutos desde 00:00
 export function hmParaMinutos(hhmm) {
   const [h, m] = hhmm.split(':').map(Number);
@@ -27,54 +34,96 @@ export function minutosParaHoras(min) {
   return `${sinal}${h}h${String(m).padStart(2, '0')}min`;
 }
 
-// Calcula minutos trabalhados em um dia a partir dos registros
+// Calcula os períodos efetivamente trabalhados, usando os registros de intervalo.
+// Para registros antigos que só possuem entrada/saída, mantém o desconto automático
+// do intervalo configurado, evitando descontar duas vezes os novos registros.
 export function minutosTrabalhadosDia(registrosDia) {
   const CONFIG = getConfig();
-  let total = 0;
-  const entradas = registrosDia
-    .filter((r) => r.tipo === 'entrada')
-    .sort((a, b) => (a.dataHora < b.dataHora ? -1 : 1));
-  const saidas = registrosDia
-    .filter((r) => r.tipo === 'saida')
-    .sort((a, b) => (a.dataHora < b.dataHora ? -1 : 1));
+  const ordenados = [...(registrosDia || [])].sort((a, b) =>
+    String(a.dataHora || '').localeCompare(String(b.dataHora || ''))
+  );
 
-  for (let i = 0; i < Math.min(entradas.length, saidas.length); i++) {
-    const ini = new Date(entradas[i].dataHora).getTime();
-    const fim = new Date(saidas[i].dataHora).getTime();
-    if (fim > ini) total += fim - ini;
+  const temMarcacaoIntervalo = ordenados.some((registro) =>
+    registro.tipo === 'saida_intervalo' || registro.tipo === 'volta_intervalo'
+  );
+
+  let totalMs = 0;
+  let inicioPeriodo = null;
+
+  for (const registro of ordenados) {
+    const instante = new Date(registro.dataHora).getTime();
+    if (!Number.isFinite(instante)) continue;
+
+    if (registro.tipo === 'entrada' || registro.tipo === 'volta_intervalo') {
+      // Só abre um período se não houver outro período em andamento.
+      if (inicioPeriodo === null) inicioPeriodo = instante;
+      continue;
+    }
+
+    if (registro.tipo === 'saida_intervalo' || registro.tipo === 'saida') {
+      if (inicioPeriodo !== null && instante > inicioPeriodo) {
+        totalMs += instante - inicioPeriodo;
+      }
+      inicioPeriodo = null;
+    }
   }
-  // Subtrai intervalo de almoço se houver
-  const iniAlmoco = hmParaMinutos(CONFIG.inicioAlmoco);
-  const fimAlmoco = hmParaMinutos(CONFIG.fimAlmoco);
-  const almoco = fimAlmoco - iniAlmoco;
-  const horasTrab = total / 60000; // em horas
-  if (horasTrab >= 6) {
-    total -= almoco * 60000;
+
+  let totalMinutos = Math.round(totalMs / 60000);
+
+  // Compatibilidade com os registros antigos: entrada seguida de saída final,
+  // sem marcações reais do intervalo, continua usando o intervalo configurado.
+  if (!temMarcacaoIntervalo && totalMinutos >= 6 * 60) {
+    const iniAlmoco = hmParaMinutos(CONFIG.inicioAlmoco);
+    const fimAlmoco = hmParaMinutos(CONFIG.fimAlmoco);
+    const almocoMinutos = Math.max(0, fimAlmoco - iniAlmoco);
+    totalMinutos -= almocoMinutos;
   }
-  return Math.max(0, Math.round(total / 60000));
+
+  return Math.max(0, totalMinutos);
 }
 
-// Analisa um dia: se falta entrada/saída corretas
+// Analisa um dia: identifica falta, intervalo em andamento ou jornada concluída.
 export function analisarDia(dataISO, registrosDia) {
   if (ehDomingo(dataISO)) return { tipo: 'descanso', label: 'Domingo', falta: false };
+
   if (ehFeriado(dataISO)) {
     const f = ehFeriado(dataISO);
     return { tipo: 'feriado', label: `Feriado: ${f?.nome || ''}`, falta: false };
   }
+
   if (!registrosDia || registrosDia.length === 0) {
     return { tipo: 'falta', label: 'Falta não justificada', falta: true };
   }
-  const entradas = registrosDia.filter((r) => r.tipo === 'entrada');
-  const saidas = registrosDia.filter((r) => r.tipo === 'saida');
-  const justificativa = registrosDia.find((r) => r.tipo === 'justificativa');
+
+  const ordenados = [...registrosDia].sort((a, b) =>
+    String(a.dataHora || '').localeCompare(String(b.dataHora || ''))
+  );
+  const justificativa = ordenados.find((registro) => registro.tipo === 'justificativa');
 
   if (justificativa) {
-    return { tipo: 'justificado', label: justificativa.justificativa || 'Justificado', falta: false };
+    return {
+      tipo: 'justificado',
+      label: justificativa.justificativa || 'Justificado',
+      falta: false,
+    };
   }
-  if (entradas.length === 0) return { tipo: 'falta', label: 'Falta', falta: true };
-  if (entradas.length > 0 && saidas.length === 0) {
+
+  const temEntrada = ordenados.some((registro) => registro.tipo === 'entrada');
+  const temSaidaFinal = ordenados.some((registro) => registro.tipo === 'saida');
+  const ultimoRegistro = ordenados[ordenados.length - 1];
+
+  if (!temEntrada) {
+    return { tipo: 'falta', label: 'Falta', falta: true };
+  }
+
+  if (ultimoRegistro?.tipo === 'saida_intervalo') {
+    return { tipo: 'em_intervalo', label: 'Em intervalo', falta: false };
+  }
+
+  if (!temSaidaFinal) {
     return { tipo: 'sem_saida', label: 'Saída não registrada', falta: false };
   }
+
   return { tipo: 'ok', label: 'OK', falta: false };
 }
 
@@ -121,7 +170,7 @@ export function calcularMes(idEmp, mesAno) {
     if (diaUtil(data)) {
       diasUteis++;
       totalMinEsperado += CONFIG.jornadaDiariaMinutos;
-      if (d.tipo === 'ok' || d.tipo === 'sem_saida') {
+      if (d.tipo === 'ok' || d.tipo === 'sem_saida' || d.tipo === 'em_intervalo') {
         diasTrab++;
         totalMinTrab += d.minutos;
       } else if (d.tipo === 'falta') {
@@ -151,10 +200,15 @@ function getRegistrosMes(idEmp, mesAno) {
   );
 }
 
-// Descobre qual foi o último tipo batido no dia
+// Descobre a última marcação válida e exclui justificativas do fluxo de ponto.
 export function ultimoTipoHoje(idEmp, dataISO) {
   const doDia = getRegistros()
-    .filter((r) => r.idEmpregado === idEmp && r.dataHora.startsWith(dataISO))
-    .sort((a, b) => b.dataHora.localeCompare(a.dataHora));
+    .filter((registro) =>
+      registro.idEmpregado === idEmp &&
+      String(registro.dataHora || '').startsWith(dataISO) &&
+      TIPOS_MARCACAO_PONTO.includes(registro.tipo)
+    )
+    .sort((a, b) => String(b.dataHora).localeCompare(String(a.dataHora)));
+
   return doDia[0]?.tipo || null;
 }
