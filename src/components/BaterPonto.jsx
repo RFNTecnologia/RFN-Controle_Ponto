@@ -2,7 +2,7 @@ import React, { useState, useRef } from 'react';
 import { useGeolocation } from '../hooks.js';
 import { useCamera } from '../hooks.js';
 import { getConfig } from '../data/config.js';
-import { addRegistro } from '../data/storage.js';
+import { addRegistro, addAttendanceRecord } from '../data/storage.js';
 import { dataLocalISO } from '../utils/datas.js';
 import {
   ultimoTipoHoje,
@@ -23,7 +23,7 @@ export default function BaterPonto({ emp, onClose }) {
   const videoRef = useRef(null);
   const { pos, erro: geoErro, solicitar: solicitarGeo } = useGeolocation();
   const { stream, erro: camErro, iniciar, parar, capturar } = useCamera(videoRef, (f) => setFoto(f));
-
+ 
   const hoje = dataLocalISO();
   const ultimo = emp ? ultimoTipoHoje(emp.id, hoje) : null;
   const isFeriado = ehFeriado(hoje);
@@ -82,28 +82,51 @@ export default function BaterPonto({ emp, onClose }) {
     return () => parar();
   }, [mostrarCamera]);
 
-  const handleCapturar = () => {
-    const f = capturar();
-    if (f) setFoto(f);
+  const handleCapturar = async () => {
+    const f = await capturar();
+
+    if (f) {
+      setFoto(f);
+      setMsg('');
+    }
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setProcessando(true);
     try {
-      await addRegistro({
-        idEmpregado: emp.id,
-        tipo,
-        dataHora: new Date().toISOString(),
-        localizacao: pos || null,
-        foto: foto,
-        justificativa: tipo === 'justificativa' ? justificativa : null,
-        dispositivo: navigator.userAgent,
-      });
-      setMsg('Ponto registrado com sucesso! ✓');
-      setTimeout(() => onClose(), 1200);
+      let resultado;
+
+      if (tipo === 'justificativa') {
+        // Mantém o fluxo antigo de justificativas.
+        resultado = await addRegistro({
+          idEmpregado: emp.id,
+          tipo,
+          dataHora: new Date().toISOString(),
+          localizacao: pos || null,
+          foto,
+          justificativa,
+          dispositivo: navigator.userAgent,
+        });
+
+        setMsg('Justificativa registrada com sucesso!');
+      } else {
+        // Entrada e saída passam pelo registro oficial com NSR.
+        resultado = await addAttendanceRecord({
+          employeeId: emp.id,
+          tipo,
+          localizacao: pos,
+          fotoDataUrl: foto,
+          dispositivo: navigator.userAgent,
+        });
+
+        setMsg(`Ponto registrado com sucesso! NSR ${resultado.nsr}.`);
+      }
+
+      setTimeout(() => onClose(), 1500);
     } catch (error) {
-      setMsg(error.message);
+      setMsg(error?.message || 'Não foi possível registrar o ponto.');
+    } finally {
       setProcessando(false);
     }
   };
@@ -180,8 +203,19 @@ export default function BaterPonto({ emp, onClose }) {
             <div className="camera-box">
               {mostrarCamera && !foto && (
                 <>
-                  <video ref={videoRef} autoPlay playsInline muted />
-                  {camErro && <div className="camera-erro">⚠️ {camErro}</div>}
+                  {isNative ? (
+                    <p>
+                      Toque em Capturar Foto para abrir a câmera do celular.
+                    </p>
+                  ) : (
+                    <video ref={videoRef} autoPlay playsInline muted />
+                  )}
+
+                  {camErro && (
+                    <div className="camera-erro">
+                      ⚠️ {camErro}
+                    </div>
+                  )}
                 </>
               )}
               {foto && (
@@ -197,9 +231,14 @@ export default function BaterPonto({ emp, onClose }) {
                 </button>
               ) : (
                 <>
-                  <button type="button" className="btn-secondary" onClick={() => { setFoto(null); setMostrarCamera(true); }}>
-                    🔄 Nova Foto
-                  </button>
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      onClick={handleCapturar}
+                      disabled={processandoCaptura}
+                    >
+                      {processandoCaptura ? 'Abrindo câmera...' : '📸 Capturar Foto'}
+                    </button>
                   <span className="text-muted">✓ Foto capturada</span>
                 </>
               )}
