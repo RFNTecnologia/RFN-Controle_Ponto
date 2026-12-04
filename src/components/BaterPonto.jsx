@@ -23,7 +23,7 @@ export default function BaterPonto({ emp, onClose }) {
   const videoRef = useRef(null);
   const { pos, erro: geoErro, solicitar: solicitarGeo } = useGeolocation();
   const { stream, erro: camErro, iniciar, parar, capturar } = useCamera(videoRef, (f) => setFoto(f));
- 
+
   const hoje = dataLocalISO();
   const ultimo = emp ? ultimoTipoHoje(emp.id, hoje) : null;
   const isFeriado = ehFeriado(hoje);
@@ -231,14 +231,14 @@ export default function BaterPonto({ emp, onClose }) {
                 </button>
               ) : (
                 <>
-                    <button
-                      type="button"
-                      className="btn-secondary"
-                      onClick={handleCapturar}
-                      disabled={processandoCaptura}
-                    >
-                      {processandoCaptura ? 'Abrindo câmera...' : '📸 Capturar Foto'}
-                    </button>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={handleCapturar}
+                    disabled={processandoCaptura}
+                  >
+                    {processandoCaptura ? 'Abrindo câmera...' : '📸 Capturar Foto'}
+                  </button>
                   <span className="text-muted">✓ Foto capturada</span>
                 </>
               )}
