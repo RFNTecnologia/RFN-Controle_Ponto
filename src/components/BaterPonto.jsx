@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { useGeolocation } from '../hooks.js';
 import { useCamera } from '../hooks.js';
 import { getConfig } from '../data/config.js';
@@ -21,8 +21,17 @@ export default function BaterPonto({ emp, onClose }) {
   const [msg, setMsg] = useState('');
   const [mostrarCamera, setMostrarCamera] = useState(true);
   const videoRef = useRef(null);
+
   const { pos, erro: geoErro, solicitar: solicitarGeo } = useGeolocation();
-  const { stream, erro: camErro, iniciar, parar, capturar } = useCamera(videoRef, (f) => setFoto(f));
+  const {
+    stream,
+    erro: camErro,
+    iniciar,
+    parar,
+    capturar,
+    processandoCaptura,
+    isNative,
+  } = useCamera(videoRef, (f) => setFoto(f));
 
   const hoje = dataLocalISO();
   const ultimo = emp ? ultimoTipoHoje(emp.id, hoje) : null;
@@ -30,6 +39,17 @@ export default function BaterPonto({ emp, onClose }) {
   const isDomingo = ehDomingo(hoje);
   const isSabado = ehSabado(hoje);
   const CONFIG = getConfig();
+
+  // Os hooks precisam ser chamados antes de qualquer retorno condicional.
+  useEffect(() => {
+    if (ultimo === 'entrada') setTipo('saida');
+    else if (ultimo === 'saida' || ultimo === null) setTipo('entrada');
+  }, [ultimo]);
+
+  useEffect(() => {
+    if (mostrarCamera) iniciar();
+    return () => parar();
+  }, [mostrarCamera]);
 
   if (isSabado && !CONFIG.diasSemana.includes(6)) {
     return (
@@ -71,17 +91,6 @@ export default function BaterPonto({ emp, onClose }) {
     // sábado sem expediente configurado
   }
 
-  // Determinar tipo sugerido
-  React.useEffect(() => {
-    if (ultimo === 'entrada') setTipo('saida');
-    else if (ultimo === 'saida' || ultimo === null) setTipo('entrada');
-  }, [ultimo]);
-
-  React.useEffect(() => {
-    if (mostrarCamera) iniciar();
-    return () => parar();
-  }, [mostrarCamera]);
-
   const handleCapturar = async () => {
     const f = await capturar();
 
@@ -94,6 +103,7 @@ export default function BaterPonto({ emp, onClose }) {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setProcessando(true);
+
     try {
       let resultado;
 
@@ -226,8 +236,13 @@ export default function BaterPonto({ emp, onClose }) {
             </div>
             <div className="camera-actions">
               {!foto ? (
-                <button type="button" className="btn-secondary" onClick={handleCapturar}>
-                  📸 Capturar Foto
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={handleCapturar}
+                  disabled={processandoCaptura}
+                >
+                  {processandoCaptura ? 'Abrindo câmera...' : '📸 Capturar Foto'}
                 </button>
               ) : (
                 <>

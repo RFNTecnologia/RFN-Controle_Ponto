@@ -1,12 +1,11 @@
 import { supabase } from './supabase.js';
+import { Capacitor } from '@capacitor/core';
 
 let empregadosCache = [];
 let registrosCache = [];
 let feriadosCache = [];
 let solicitacoesCache = [];
 let atividadesCache = [];
-
-import { Capacitor } from '@capacitor/core';
 
 const ATTENDANCE_BUCKET = 'attendance-evidence';
 
@@ -78,6 +77,7 @@ export async function initDB() {
     client.from('activities').select('id,employee_id,data').order('created_at', { ascending: false }),
     client.from('app_settings').select('data').eq('id', 'company').maybeSingle(),
   ]);
+
   for (const result of [employees, records, holidays, attendanceRecords, requests, activities, settings]) {
     if (result.error) throw new Error(`Não foi possível carregar os dados: ${result.error.message}`);
   }
@@ -88,6 +88,7 @@ export async function initDB() {
     delete profile.senha;
     return { ...profile, id: row.id };
   });
+
   const employeeIdByAuth = new Map(
     (employees.data || [])
       .filter((row) => row.auth_user_id)
@@ -112,7 +113,7 @@ export async function initDB() {
 
   if (caminhosFotos.length > 0) {
     const { data: arquivos, error: fotoError } = await client.storage
-      .from('attendance-evidence')
+      .from(ATTENDANCE_BUCKET)
       .createSignedUrls(caminhosFotos, 3600);
 
     if (fotoError) {
