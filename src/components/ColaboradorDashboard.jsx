@@ -8,9 +8,10 @@ import AlterarSenha from './AlterarSenha.jsx';
 import MinhasSolicitacoes from './MinhasSolicitacoes.jsx';
 import Configuracoes from './Configuracoes.jsx';
 import Ajuda from './Ajuda.jsx';
-import { getConfig, CONFIG } from '../data/config.js';
+import { CONFIG } from '../data/config.js';
 import { getRegistros, addSolicitacao, addAtividade, getAtividades } from '../data/storage.js';
-import { ehFeriado, ehDomingo, ehSabado } from '../data/feriados.js';
+import { ehFeriado } from '../data/feriados.js';
+import { ehDiaPrevisto } from '../utils/jornada.js';
 import { calcularMes, minutosParaHoras } from '../utils/calculos.js';
 import { dataLocalISO, mesLocalISO } from '../utils/datas.js';
 
@@ -23,13 +24,12 @@ export default function ColaboradorDashboard({ emp, onLogout }) {
   const stats = calcularMes(emp.id, mesAno);
 
   const ultimoReg = getRegistros()
-    .filter((r) => r.idEmpregado === emp.id)
+    .filter((r) => String(r.idEmpregado) === String(emp.id))
     .sort((a, b) => b.dataHora.localeCompare(a.dataHora))[0];
 
   const statusHoje = stats.dados[hoje];
   const ferHoje = ehFeriado(hoje);
-  const domHoje = ehDomingo(hoje);
-  const sabadoHoje = ehSabado(hoje);
+  const diaPrevistoHoje = ehDiaPrevisto(emp, hoje);
 
   const navigate = (v) => {
     setView(v);
@@ -123,7 +123,14 @@ export default function ColaboradorDashboard({ emp, onLogout }) {
       {/* ===== MAIN CONTENT ===== */}
       <main className="collab-main">
         {view === 'indicadores' && (
-          <Indicadores emp={emp} stats={stats} ultimoReg={ultimoReg} statusHoje={statusHoje} ferHoje={ferHoje} domHoje={domHoje} />
+          <Indicadores
+            emp={emp}
+            stats={stats}
+            ultimoReg={ultimoReg}
+            statusHoje={statusHoje}
+            ferHoje={ferHoje}
+            diaPrevistoHoje={diaPrevistoHoje}
+          />
         )}
         {view === 'cartao-ponto' && <CartaoPontoView empId={emp.id} />}
         {view === 'incluir-ponto' && <IncluirPontoView emp={emp} onDone={() => navigate('indicadores')} />}
@@ -142,8 +149,10 @@ export default function ColaboradorDashboard({ emp, onLogout }) {
 
 /* =================== SUB-VIEWS =================== */
 
-function Indicadores({ emp, stats, ultimoReg, statusHoje, ferHoje, domHoje }) {
+function Indicadores({ emp, stats, ultimoReg, statusHoje, ferHoje, diaPrevistoHoje }) {
   const [showBaterPonto, setShowBaterPonto] = useState(false);
+  const descansoHoje = !diaPrevistoHoje;
+  const trabalhouEmDescanso = statusHoje?.tipo === 'trabalhado_folga';
 
   return (
     <div className="indicadores-page">
@@ -154,44 +163,50 @@ function Indicadores({ emp, stats, ultimoReg, statusHoje, ferHoje, domHoje }) {
         </p>
       </div>
 
-      {/* Status do dia */}
+      {/* Status do dia conforme a jornada individual */}
       <div className="card status-card">
         <h3>📅 Status de Hoje</h3>
-        {domHoje || ferHoje ? (
+        {ferHoje ? (
           <div className="status-holiday">
-            {domHoje && '🔴 Hoje é domingo - Descanso'}
-            {ferHoje && !domHoje && `🔴 Feriado: ${ferHoje.nome}`}
+            {`🔴 Feriado: ${ferHoje.nome}`}
             <p className="text-muted">Não é necessário bater ponto hoje.</p>
           </div>
+        ) : descansoHoje && !trabalhouEmDescanso ? (
+          <div className="status-holiday">
+            <div>⚪ Hoje é dia de descanso conforme sua escala.</div>
+            <p className="text-muted">Não é necessário bater ponto hoje.</p>
+          </div>
+        ) : statusHoje?.tipo === 'ok' || statusHoje?.tipo === 'sem_saida' || statusHoje?.tipo === 'em_intervalo' ? (
+          <div className="status-ok">
+            <div className="status-badge ok">
+              {statusHoje.registros?.some((r) => r.tipo === 'entrada') ? '🟢 Entrada registrada' : ''}
+              {statusHoje.registros?.some((r) => r.tipo === 'saida') ? ' | 🔴 Saída registrada' : ''}
+              {statusHoje.tipo === 'em_intervalo' ? ' | ⏸️ Em intervalo' : ''}
+            </div>
+            <p className="text-muted">Horas hoje: {minutosParaHoras(statusHoje.minutos || 0)}</p>
+          </div>
+        ) : statusHoje?.tipo === 'trabalhado_folga' ? (
+          <div className="status-ok">
+            <div className="status-badge ok">🟣 Trabalho registrado em dia de descanso</div>
+            <p className="text-muted">Horas hoje: {minutosParaHoras(statusHoje.minutos || 0)}</p>
+          </div>
+        ) : statusHoje?.tipo === 'falta' ? (
+          <div className="status-falta">
+            <div className="status-badge danger">⚠️ Falta não justificada</div>
+          </div>
+        ) : statusHoje?.tipo === 'justificado' ? (
+          <div className="status-just">
+            <div className="status-badge warn">📝 Justificado</div>
+          </div>
         ) : (
-          <>
-            {statusHoje?.tipo === 'ok' || statusHoje?.tipo === 'sem_saida' ? (
-              <div className="status-ok">
-                <div className="status-badge ok">
-                  {statusHoje.registros?.filter((r) => r.tipo === 'entrada').length > 0 ? '🟢 Entrada registrada' : ''}
-                  {statusHoje.registros?.filter((r) => r.tipo === 'saida').length > 0 ? ' | 🔴 Saída registrada' : ''}
-                </div>
-                <p className="text-muted">Horas hoje: {minutosParaHoras(statusHoje.minutos || 0)}</p>
-              </div>
-            ) : statusHoje?.tipo === 'falta' ? (
-              <div className="status-falta">
-                <div className="status-badge danger">⚠️ Falta não justificada</div>
-              </div>
-            ) : statusHoje?.tipo === 'justificado' ? (
-              <div className="status-just">
-                <div className="status-badge warn">📝 Justificado</div>
-              </div>
-            ) : (
-              <div className="status-pending">
-                <p>Você ainda não bateu ponto hoje.</p>
-              </div>
-            )}
-          </>
+          <div className="status-pending">
+            <p>Você ainda não bateu ponto hoje.</p>
+          </div>
         )}
       </div>
 
-      {/* Botão de bater ponto */}
-      {!domHoje && !ferHoje && !(ehSabado(dataLocalISO()) && !getConfig().diasSemana.includes(6)) && (
+      {/* O botão aparece somente em dia previsto de trabalho e não feriado. */}
+      {diaPrevistoHoje && !ferHoje && (
         <button className="btn-bater-ponto" onClick={() => setShowBaterPonto(true)}>
           <span className="bater-icon">⏱️</span>
           <span className="bater-text">Bater Ponto</span>
@@ -245,6 +260,7 @@ function IncluirAtividadeView({ emp, onDone }) {
   const [data, setData] = useState(dataLocalISO());
   const [msg, setMsg] = useState('');
   const atividades = getAtividades(emp.id);
+
   const handle = async (event) => {
     event.preventDefault();
     setMsg('');
@@ -256,6 +272,7 @@ function IncluirAtividadeView({ emp, onDone }) {
       setMsg(`❌ ${error.message}`);
     }
   };
+
   return (
     <div className="placeholder-page">
       <h2>📝 Incluir Atividade</h2>
@@ -279,7 +296,10 @@ function IncluirAtividadeView({ emp, onDone }) {
           <table className="folha-tabela">
             <thead><tr><th>Data</th><th>Descrição</th></tr></thead>
             <tbody>{atividades.map((item) => (
-              <tr key={item.id}><td>{new Date(`${item.data}T12:00:00`).toLocaleDateString('pt-BR')}</td><td>{item.descricao}</td></tr>
+              <tr key={item.id}>
+                <td>{new Date(`${item.data}T12:00:00`).toLocaleDateString('pt-BR')}</td>
+                <td>{item.descricao}</td>
+              </tr>
             ))}</tbody>
           </table>
         )}
@@ -292,6 +312,7 @@ function AjustarPontoView({ emp, onDone }) {
   const [form, setForm] = useState({ data: '', tipo: 'entrada', horario: '', motivo: '' });
   const [msg, setMsg] = useState('');
   const [enviando, setEnviando] = useState(false);
+
   const handle = async (event) => {
     event.preventDefault();
     setMsg('');
@@ -316,6 +337,7 @@ function AjustarPontoView({ emp, onDone }) {
       setEnviando(false);
     }
   };
+
   return (
     <div className="placeholder-page">
       <h2>✏️ Ajustar Ponto</h2>
@@ -353,7 +375,7 @@ function AjustarPontoView({ emp, onDone }) {
 
 function Historial({ empId }) {
   const registros = getRegistros()
-    .filter((r) => r.idEmpregado === empId)
+    .filter((r) => String(r.idEmpregado) === String(empId))
     .sort((a, b) => b.dataHora.localeCompare(a.dataHora));
 
   if (registros.length === 0) {
