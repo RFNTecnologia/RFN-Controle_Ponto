@@ -1,15 +1,9 @@
 import React, { useRef, useEffect, useState } from 'react';
-import { useGeolocation } from '../hooks.js';
-import { useCamera } from '../hooks.js';
-import { getConfig } from '../data/config.js';
+import { useGeolocation, useCamera } from '../hooks.js';
 import { addAttendanceRecord } from '../data/storage.js';
 import { dataLocalISO } from '../utils/datas.js';
-import {
-  ultimoTipoHoje,
-  ehDomingo,
-  ehSabado,
-  ehFeriado,
-} from '../utils/calculos.js';
+import { ultimoTipoHoje, ehFeriado } from '../utils/calculos.js';
+import { ehDiaPrevisto } from '../utils/jornada.js';
 
 const ETAPAS_PONTO = [
   { value: 'entrada', label: '🟢 Entrada', descricao: 'Início da jornada de trabalho.' },
@@ -76,15 +70,13 @@ export default function BaterPonto({ emp, onClose }) {
   const proximaMarcacao = ultimo === null ? 'entrada' : (PROXIMA_ETAPA[ultimo] ?? null);
   const jornadaEncerrada = proximaMarcacao === null;
   const etapaAtual = ETAPAS_PONTO.find((etapa) => etapa.value === proximaMarcacao);
-  const isFeriado = ehFeriado(hoje);
-  const isDomingo = ehDomingo(hoje);
-  const isSabado = ehSabado(hoje);
-  const CONFIG = getConfig();
+  const feriadoHoje = ehFeriado(hoje);
+  const diaPrevistoHoje = emp ? ehDiaPrevisto(emp, hoje) : false;
 
   // Os hooks são chamados antes de qualquer retorno condicional.
   useEffect(() => {
-    if (!jornadaEncerrada) iniciar();
-  }, [jornadaEncerrada, iniciar]);
+    if (!jornadaEncerrada && diaPrevistoHoje && !feriadoHoje) iniciar();
+  }, [jornadaEncerrada, diaPrevistoHoje, feriadoHoje, iniciar]);
 
   useEffect(() => {
     if (pos) {
@@ -109,6 +101,16 @@ export default function BaterPonto({ emp, onClose }) {
 
     if (!proximaMarcacao || jornadaEncerrada) {
       setMsg('A jornada de hoje já foi encerrada.');
+      return;
+    }
+
+    if (!diaPrevistoHoje) {
+      setMsg('Hoje é dia de descanso conforme sua escala.');
+      return;
+    }
+
+    if (feriadoHoje) {
+      setMsg('Hoje é feriado. Consulte a administração sobre a escala deste dia.');
       return;
     }
 
@@ -139,7 +141,9 @@ export default function BaterPonto({ emp, onClose }) {
     }
   };
 
-  if (isSabado && !CONFIG.diasSemana.includes(6)) {
+  // Feriados continuam exigindo orientação da administração, mesmo quando
+  // o dia da semana consta na escala regular do colaborador.
+  if (feriadoHoje) {
     return (
       <div className="modal-overlay">
         <div className="modal">
@@ -148,15 +152,20 @@ export default function BaterPonto({ emp, onClose }) {
             <button className="btn-close" onClick={onClose}>✕</button>
           </div>
           <div className="card-info">
-            <div className="info-badge holiday">🔴 Sábado - Sem expediente configurado</div>
-            <p>Não é necessário bater ponto neste dia.</p>
+            <div className="info-badge holiday">🔴 {feriadoHoje.nome} - Feriado</div>
+            <p>Consulte a administração caso exista plantão autorizado para este feriado.</p>
+          </div>
+          <div className="modal-actions">
+            <button type="button" className="btn-primary" onClick={onClose}>Fechar</button>
           </div>
         </div>
       </div>
     );
   }
 
-  if (isDomingo || isFeriado) {
+  // A permissão para registrar ponto vem da escala individual, não da
+  // configuração geral da empresa nem do nome do dia (sábado/domingo).
+  if (!diaPrevistoHoje) {
     return (
       <div className="modal-overlay">
         <div className="modal">
@@ -165,10 +174,11 @@ export default function BaterPonto({ emp, onClose }) {
             <button className="btn-close" onClick={onClose}>✕</button>
           </div>
           <div className="card-info">
-            <div className="info-badge holiday">
-              {isDomingo ? '🔴 Domingo - Descanso' : `🔴 ${isFeriado.nome} - Feriado`}
-            </div>
-            <p>Hoje não é dia útil. Não é necessário bater ponto.</p>
+            <div className="info-badge holiday">🔴 Dia de descanso</div>
+            <p>Hoje é dia de descanso conforme a sua escala individual. Não é necessário bater ponto.</p>
+          </div>
+          <div className="modal-actions">
+            <button type="button" className="btn-primary" onClick={onClose}>Fechar</button>
           </div>
         </div>
       </div>
@@ -261,9 +271,7 @@ export default function BaterPonto({ emp, onClose }) {
                   )}
 
                   {camErro && (
-                    <div className="camera-erro">
-                      ⚠️ {camErro}
-                    </div>
+                    <div className="camera-erro">⚠️ {camErro}</div>
                   )}
                 </>
               )}
