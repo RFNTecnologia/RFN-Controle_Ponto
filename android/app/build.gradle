@@ -43,6 +43,9 @@ android {
 
     buildTypes {
         release {
+                    if (project.hasProperty("homologacao")) {
+            applicationIdSuffix ".homologacao"
+        }
             minifyEnabled false
             if (pontoFacilSigningConfigured) {
     signingConfig signingConfigs.release
