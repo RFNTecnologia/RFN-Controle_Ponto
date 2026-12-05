@@ -30,7 +30,6 @@ export default function ColaboradorDashboard({ emp, onLogout }) {
   const ferHoje = ehFeriado(hoje);
   const domHoje = ehDomingo(hoje);
   const sabadoHoje = ehSabado(hoje);
-  const hasExpedienteSabado = getConfig().diasSemana.includes(6);
 
   const navigate = (v) => {
     setView(v);
@@ -192,7 +191,7 @@ function Indicadores({ emp, stats, ultimoReg, statusHoje, ferHoje, domHoje }) {
       </div>
 
       {/* Botão de bater ponto */}
-      {!domHoje && !ferHoje && !(ehSabado(dataLocalISO()) && !hasExpedienteSabado) && (
+      {!domHoje && !ferHoje && !(ehSabado(hoje) && !getConfig().diasSemana.includes(6)) && (
         <button className="btn-bater-ponto" onClick={() => setShowBaterPonto(true)}>
           <span className="bater-icon">⏱️</span>
           <span className="bater-text">Bater Ponto</span>
