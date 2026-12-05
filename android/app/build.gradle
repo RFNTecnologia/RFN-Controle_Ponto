@@ -1,5 +1,18 @@
 apply plugin: 'com.android.application'
 
+// Credenciais de assinatura armazenadas fora do projeto.
+def pontoFacilStoreFile = providers.gradleProperty('PONTOFACIL_STORE_FILE').orNull
+def pontoFacilStorePassword = providers.gradleProperty('PONTOFACIL_STORE_PASSWORD').orNull
+def pontoFacilKeyAlias = providers.gradleProperty('PONTOFACIL_KEY_ALIAS').orNull
+def pontoFacilKeyPassword = providers.gradleProperty('PONTOFACIL_KEY_PASSWORD').orNull
+
+def pontoFacilSigningConfigured = [
+    pontoFacilStoreFile,
+    pontoFacilStorePassword,
+    pontoFacilKeyAlias,
+    pontoFacilKeyPassword
+].every { it != null && !it.trim().isEmpty() }
+
 android {
     namespace = "br.com.rfntecnologia.pontofacil"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -16,9 +29,24 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    
+    signingConfigs {
+    release {
+        if (pontoFacilSigningConfigured) {
+            storeFile file(pontoFacilStoreFile)
+            storePassword pontoFacilStorePassword
+            keyAlias pontoFacilKeyAlias
+            keyPassword pontoFacilKeyPassword
+        }
+    }
+}
+
     buildTypes {
         release {
             minifyEnabled false
+            if (pontoFacilSigningConfigured) {
+    signingConfig signingConfigs.release
+}
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
     }
