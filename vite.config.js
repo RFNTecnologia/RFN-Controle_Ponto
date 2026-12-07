@@ -1,24 +1,24 @@
+
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 
-// Identifica quando estamos preparando o APK Android
+// Identifica os ambientes de compilação.
 const isCapacitorBuild = process.env.CAPACITOR_BUILD === 'true';
+const isElectronBuild = process.env.ELECTRON_BUILD === 'true';
 
-// Site mantém seu caminho original.
-// Android utiliza caminhos relativos.
-const basePath = isCapacitorBuild
+// Android e Windows utilizam caminhos relativos.
+// O site mantém o caminho original.
+const basePath = (isCapacitorBuild || isElectronBuild)
   ? './'
   : (process.env.BASE_PATH || '/RFN-Controle_Ponto/');
 
-// React será utilizado nos dois ambientes.
 const plugins = [
   react()
 ];
 
-// PWA continua funcionando na versão web.
-// No APK, não registramos service worker.
-if (!isCapacitorBuild) {
+// PWA funciona somente na versão web.
+if (!isCapacitorBuild && !isElectronBuild) {
   plugins.push(
     VitePWA({
       registerType: 'autoUpdate',
