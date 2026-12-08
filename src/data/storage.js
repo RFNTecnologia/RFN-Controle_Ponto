@@ -1,3 +1,4 @@
+
 import { supabase } from './supabase.js';
 import { Capacitor } from '@capacitor/core';
 
@@ -8,8 +9,8 @@ let solicitacoesCache = [];
 let atividadesCache = [];
 
 const ATTENDANCE_BUCKET = 'attendance-evidence';
+const CONFIG_KEY_PREFIX = 'ponto.config.';
 
-// Conversão entre os tipos oficiais do Supabase e os tipos usados pelo React.
 const TIPO_MARCA_BANCO_PARA_APP = {
   entry: 'entrada',
   break_start: 'saida_intervalo',
@@ -28,6 +29,7 @@ function requireSupabase() {
   if (!supabase) {
     throw new Error('A conexão com o Supabase não está configurada.');
   }
+
   return supabase;
 }
 
@@ -39,14 +41,93 @@ function clearLegacyStorage() {
     'ponto.initialized',
     'ponto.session',
     'ponto_facil_db',
+    'ponto.config',
   ].forEach((key) => localStorage.removeItem(key));
 }
 
+function limparDadosSensíveis(dados) {
+  const resultado = { ...dados };
+
+  delete resultado.id;
+  delete resultado.senha;
+  delete resultado.auth_user_id;
+  delete resultado.authUserId;
+  delete resultado.company_id;
+  delete resultado.companyId;
+  delete resultado.role;
+
+  return resultado;
+}
+
+function gerarId() {
+  if (typeof crypto !== 'undefined' && crypto.randomUUID) {
+    return crypto.randomUUID();
+  }
+
+  return `${Date.now()}${Math.random().toString(36).slice(2, 10)}`;
+}
+
+async function obterContextoEmpresa() {
+  const client = requireSupabase();
+
+  const {
+    data: { user },
+    error: authError,
+  } = await client.auth.getUser();
+
+  if (authError || !user) {
+    throw new Error('Sua sessão expirou. Entre novamente.');
+  }
+
+  const { data: profile, error: profileError } = await client
+    .from('profiles')
+    .select('id, company_id, role, active')
+    .eq('id', user.id)
+    .maybeSingle();
+
+  if (profileError) {
+    throw new Error(
+      `Não foi possível identificar sua empresa: ${profileError.message}`
+    );
+  }
+
+  if (!profile || !profile.active || !profile.company_id) {
+    throw new Error('Usuário sem empresa ativa vinculada.');
+  }
+
+  localStorage.setItem('ponto.companyId', profile.company_id);
+
+  return {
+    user,
+    userId: user.id,
+    companyId: profile.company_id,
+    role: profile.role,
+  };
+}
+
+async function obterMensagemErroFuncao(error) {
+  if (error?.context?.json) {
+    try {
+      const resposta = await error.context.json();
+
+      if (resposta?.error) {
+        return resposta.error;
+      }
+    } catch {
+      // Mantém a mensagem original.
+    }
+  }
+
+  return error?.message || 'Não foi possível concluir a operação.';
+}
+
+/* =========================================================
+   PERFIL E AUTENTICAÇÃO
+========================================================= */
 
 export async function getProfileForUser(userId) {
   const client = requireSupabase();
 
-  // O perfil oficial determina a empresa, o papel e o acesso.
   const { data: profile, error: profileError } = await client
     .from('profiles')
     .select(`
@@ -65,20 +146,24 @@ export async function getProfileForUser(userId) {
     .maybeSingle();
 
   if (profileError) {
-    throw new Error(`Não foi possível carregar o perfil: ${profileError.message}`);
+    throw new Error(
+      `Não foi possível carregar o perfil: ${profileError.message}`
+    );
   }
 
   if (!profile) return null;
 
-  // Mantém compatibilidade com os componentes React existentes.
   const { data: employee, error: employeeError } = await client
     .from('employees')
-    .select('id,data,auth_user_id')
+    .select('id,data,auth_user_id,company_id')
     .eq('auth_user_id', userId)
+    .eq('company_id', profile.company_id)
     .maybeSingle();
 
   if (employeeError) {
-    throw new Error(`Não foi possível carregar os dados do colaborador: ${employeeError.message}`);
+    throw new Error(
+      `Não foi possível carregar os dados do colaborador: ${employeeError.message}`
+    );
   }
 
   const dados = employee?.data || {};
@@ -86,18 +171,19 @@ export async function getProfileForUser(userId) {
 
   return {
     ...dados,
+
     id: employee?.id || profile.id,
     authUserId: profile.id,
 
-    nome: dados.nome || profile.full_name || '',
-    cargo: dados.cargo || profile.position || '',
+    nome: profile.full_name || dados.nome || '',
+    cargo: profile.position || dados.cargo || '',
     matricula: dados.matricula || '',
-    cpf: dados.cpf || profile.cpf || '',
+    cpf: profile.cpf || dados.cpf || '',
     email: profile.email || dados.email || '',
     telefone: profile.phone || dados.telefone || '',
 
-    admin: ['owner', 'admin', 'hr'].includes(papel),
     role: papel,
+    admin: ['owner', 'admin', 'hr'].includes(papel),
 
     companyId: profile.company_id,
     company_id: profile.company_id,
@@ -109,51 +195,153 @@ export async function getProfileForUser(userId) {
   };
 }
 
+/* =========================================================
+   INICIALIZAÇÃO E CARREGAMENTO DOS DADOS DA EMPRESA
+========================================================= */
 
 export async function initDB() {
   clearLegacyStorage();
+
   const client = requireSupabase();
-  const { data: sessionData, error: sessionError } = await client.auth.getSession();
-  if (sessionError) throw new Error(`Não foi possível verificar a sessão: ${sessionError.message}`);
+
+  const {
+    data: sessionData,
+    error: sessionError,
+  } = await client.auth.getSession();
+
+  if (sessionError) {
+    throw new Error(
+      `Não foi possível verificar a sessão: ${sessionError.message}`
+    );
+  }
+
   if (!sessionData.session) {
     clearDB();
     return;
   }
 
-  const [employees, records, holidays, attendanceRecords, requests, activities, settings] = await Promise.all([
-    client.from('employees').select('id,data,auth_user_id'),
-    client.from('time_records').select('id,employee_id,data'),
-    client.from('custom_holidays').select('id,data'),
-    client.from('attendance_records')
+  const userId = sessionData.session.user.id;
+
+  const { data: profile, error: profileError } = await client
+    .from('profiles')
+    .select('id,company_id,active')
+    .eq('id', userId)
+    .maybeSingle();
+
+  if (profileError) {
+    throw new Error(
+      `Não foi possível identificar a empresa: ${profileError.message}`
+    );
+  }
+
+  if (!profile || !profile.active || !profile.company_id) {
+    clearDB();
+    throw new Error('Perfil inativo ou sem empresa vinculada.');
+  }
+
+  const companyId = profile.company_id;
+
+  localStorage.setItem('ponto.companyId', companyId);
+
+  const [
+    employees,
+    records,
+    holidays,
+    attendanceRecords,
+    requests,
+    activities,
+    settings,
+    company,
+  ] = await Promise.all([
+    client
+      .from('employees')
+      .select('id,data,auth_user_id,company_id')
+      .eq('company_id', companyId),
+
+    client
+      .from('time_records')
+      .select('id,employee_id,company_id,data')
+      .eq('company_id', companyId),
+
+    client
+      .from('custom_holidays')
+      .select('id,data,company_id')
+      .eq('company_id', companyId),
+
+    client
+      .from('attendance_records')
       .select(`
-    id,
-    employee_id,
-    mark_type,
-    marked_at,
-    location_lat,
-    location_lng,
-    location_accuracy_m,
-    photo_path,
-    nsr,
-    record_hash,
-    device_label,
-    device_platform
-  `)
+        id,
+        company_id,
+        employee_id,
+        mark_type,
+        marked_at,
+        location_lat,
+        location_lng,
+        location_accuracy_m,
+        photo_path,
+        nsr,
+        record_hash,
+        device_label,
+        device_platform
+      `)
+      .eq('company_id', companyId)
       .order('marked_at', { ascending: true }),
-    client.from('requests').select('id,employee_id,data').order('created_at', { ascending: false }),
-    client.from('activities').select('id,employee_id,data').order('created_at', { ascending: false }),
-    client.from('app_settings').select('data').eq('id', 'company').maybeSingle(),
+
+    client
+      .from('requests')
+      .select('id,employee_id,company_id,data')
+      .eq('company_id', companyId)
+      .order('created_at', { ascending: false }),
+
+    client
+      .from('activities')
+      .select('id,employee_id,company_id,data')
+      .eq('company_id', companyId)
+      .order('created_at', { ascending: false }),
+
+    client
+      .from('company_settings')
+      .select('data')
+      .eq('company_id', companyId)
+      .maybeSingle(),
+
+    client
+      .from('companies')
+      .select('id,legal_name,city,state,time_zone')
+      .eq('id', companyId)
+      .maybeSingle(),
   ]);
 
-  for (const result of [employees, records, holidays, attendanceRecords, requests, activities, settings]) {
-    if (result.error) throw new Error(`Não foi possível carregar os dados: ${result.error.message}`);
+  for (const result of [
+    employees,
+    records,
+    holidays,
+    attendanceRecords,
+    requests,
+    activities,
+    settings,
+    company,
+  ]) {
+    if (result.error) {
+      throw new Error(
+        `Não foi possível carregar os dados da empresa: ${result.error.message}`
+      );
+    }
   }
 
   empregadosCache = (employees.data || []).map((row) => {
-    const profile = { ...row.data };
-    delete profile.id;
-    delete profile.senha;
-    return { ...profile, id: row.id };
+    const dados = { ...row.data };
+
+    delete dados.id;
+    delete dados.senha;
+
+    return {
+      ...dados,
+      id: row.id,
+      authUserId: row.auth_user_id,
+      companyId: row.company_id,
+    };
   });
 
   const employeeIdByAuth = new Map(
@@ -163,9 +351,10 @@ export async function initDB() {
   );
 
   const registrosAntigos = (records.data || []).map((row) => ({
-    ...row.data,
+    ...(row.data || {}),
     id: row.id,
     idEmpregado: row.employee_id,
+    companyId: row.company_id,
   }));
 
   const caminhosFotos = [
@@ -184,7 +373,10 @@ export async function initDB() {
       .createSignedUrls(caminhosFotos, 3600);
 
     if (fotoError) {
-      console.warn('Não foi possível carregar algumas fotos:', fotoError);
+      console.warn(
+        'Não foi possível carregar algumas fotografias:',
+        fotoError
+      );
     } else {
       (arquivos || []).forEach((arquivo) => {
         if (arquivo.path && arquivo.signedUrl) {
@@ -196,16 +388,28 @@ export async function initDB() {
 
   const registrosOficiais = (attendanceRecords.data || []).map((row) => ({
     id: row.id,
-    idEmpregado: employeeIdByAuth.get(row.employee_id) || row.employee_id,
-    tipo: TIPO_MARCA_BANCO_PARA_APP[row.mark_type] || row.mark_type,
+    idEmpregado:
+      employeeIdByAuth.get(row.employee_id) || row.employee_id,
+
+    companyId: row.company_id,
+
+    tipo:
+      TIPO_MARCA_BANCO_PARA_APP[row.mark_type] || row.mark_type,
+
     dataHora: row.marked_at,
+
     localizacao: {
-      lat: Number(row.location_lat),
-      lng: Number(row.location_lng),
-      acc: Number(row.location_accuracy_m),
+      lat: row.location_lat == null ? null : Number(row.location_lat),
+      lng: row.location_lng == null ? null : Number(row.location_lng),
+      acc:
+        row.location_accuracy_m == null
+          ? null
+          : Number(row.location_accuracy_m),
     },
+
     foto: fotosAssinadas.get(row.photo_path) || null,
     fotoPath: row.photo_path,
+
     justificativa: null,
     nsr: row.nsr,
     recordHash: row.record_hash,
@@ -213,58 +417,135 @@ export async function initDB() {
     dispositivo: row.device_label,
   }));
 
-  registrosCache = [...registrosAntigos, ...registrosOficiais].sort(
-    (a, b) => a.dataHora.localeCompare(b.dataHora)
+  registrosCache = [
+    ...registrosAntigos,
+    ...registrosOficiais,
+  ].sort((a, b) =>
+    String(a.dataHora || '').localeCompare(String(b.dataHora || ''))
   );
-  feriadosCache = (holidays.data || []).map((row) => ({ ...row.data, id: row.id }));
-  solicitacoesCache = (requests.data || []).map((row) => ({ ...row.data, id: row.id, employeeId: row.employee_id }));
-  atividadesCache = (activities.data || []).map((row) => ({ ...row.data, id: row.id, employeeId: row.employee_id }));
-  if (settings.data?.data) {
-    localStorage.setItem('ponto.config', JSON.stringify({ ...settings.data.data }));
-  }
+
+  feriadosCache = (holidays.data || []).map((row) => ({
+    ...(row.data || {}),
+    id: row.id,
+    companyId: row.company_id,
+  }));
+
+  solicitacoesCache = (requests.data || []).map((row) => ({
+    ...(row.data || {}),
+    id: row.id,
+    employeeId: row.employee_id,
+    companyId: row.company_id,
+  }));
+
+  atividadesCache = (activities.data || []).map((row) => ({
+    ...(row.data || {}),
+    id: row.id,
+    employeeId: row.employee_id,
+    companyId: row.company_id,
+  }));
+
+  const configData = {
+    ...(settings.data?.data || {}),
+    empresa: company.data?.legal_name || 'PontoFácil',
+  };
+
+  localStorage.setItem(
+    `${CONFIG_KEY_PREFIX}${companyId}`,
+    JSON.stringify(configData)
+  );
 }
 
+/* =========================================================
+   SOLICITAÇÕES
+========================================================= */
+
 export function getSolicitacoes(employeeId) {
-  if (employeeId === undefined) return [...solicitacoesCache];
-  return solicitacoesCache.filter((item) => item.employeeId === String(employeeId));
+  if (employeeId === undefined) {
+    return [...solicitacoesCache];
+  }
+
+  return solicitacoesCache.filter(
+    (item) => String(item.employeeId) === String(employeeId)
+  );
 }
 
 export async function carregarSolicitacoes(employeeId) {
   const client = requireSupabase();
+  const { companyId } = await obterContextoEmpresa();
+
   let query = client
     .from('requests')
-    .select('id,employee_id,data')
+    .select('id,employee_id,company_id,data')
+    .eq('company_id', companyId)
     .order('created_at', { ascending: false });
-  if (employeeId !== undefined) query = query.eq('employee_id', String(employeeId));
+
+  if (employeeId !== undefined) {
+    query = query.eq('employee_id', String(employeeId));
+  }
 
   const { data, error } = await query;
-  if (error) throw new Error(`Não foi possível carregar as solicitações: ${error.message}`);
+
+  if (error) {
+    throw new Error(
+      `Não foi possível carregar as solicitações: ${error.message}`
+    );
+  }
+
   const recebidas = (data || []).map((row) => ({
-    ...row.data,
+    ...(row.data || {}),
     id: row.id,
     employeeId: row.employee_id,
+    companyId: row.company_id,
   }));
+
   if (employeeId === undefined) {
     solicitacoesCache = recebidas;
   } else {
-    const outras = solicitacoesCache.filter((item) => item.employeeId !== String(employeeId));
+    const outras = solicitacoesCache.filter(
+      (item) => String(item.employeeId) !== String(employeeId)
+    );
+
     solicitacoesCache = [...outras, ...recebidas];
   }
+
   return getSolicitacoes(employeeId);
 }
 
 export async function addSolicitacao(employeeId, data) {
   const client = requireSupabase();
-  const id = `${Date.now()}${Math.random().toString(36).slice(2, 8)}`;
+  const { companyId } = await obterContextoEmpresa();
+
+  const id = gerarId();
+
   const row = {
     id,
     employee_id: String(employeeId),
-    data: { ...data, status: 'Pendente' },
+    company_id: companyId,
+    data: {
+      ...data,
+      status: 'Pendente',
+    },
   };
-  const { error } = await client.from('requests').insert(row);
-  if (error) throw new Error(`Não foi possível enviar a solicitação: ${error.message}`);
-  const item = { ...row.data, id, employeeId: String(employeeId) };
+
+  const { error } = await client
+    .from('requests')
+    .insert(row);
+
+  if (error) {
+    throw new Error(
+      `Não foi possível enviar a solicitação: ${error.message}`
+    );
+  }
+
+  const item = {
+    ...row.data,
+    id,
+    employeeId: String(employeeId),
+    companyId,
+  };
+
   solicitacoesCache = [item, ...solicitacoesCache];
+
   return item;
 }
 
@@ -272,22 +553,53 @@ export async function decidirSolicitacao(id, status) {
   if (!['Aprovado', 'Rejeitado'].includes(status)) {
     throw new Error('Status de solicitação inválido.');
   }
-  const client = requireSupabase();
-  const solicitacao = solicitacoesCache.find((item) => item.id === id);
-  if (!solicitacao) throw new Error('Solicitação não encontrada. Atualize a página e tente novamente.');
-  if (solicitacao.status !== 'Pendente') throw new Error('Esta solicitação já foi analisada.');
 
-  if (status === 'Aprovado' && ['Ajuste de Ponto', 'Justificativa'].includes(solicitacao.tipo)) {
-    const tipo = solicitacao.tipo === 'Justificativa' ? 'justificativa' : solicitacao.tipoRegistro;
+  const client = requireSupabase();
+  const { companyId } = await obterContextoEmpresa();
+
+  const solicitacao = solicitacoesCache.find(
+    (item) => String(item.id) === String(id)
+  );
+
+  if (!solicitacao) {
+    throw new Error(
+      'Solicitação não encontrada. Atualize a página e tente novamente.'
+    );
+  }
+
+  if (String(solicitacao.companyId) !== String(companyId)) {
+    throw new Error('Solicitação não pertence à empresa atual.');
+  }
+
+  if (solicitacao.status !== 'Pendente') {
+    throw new Error('Esta solicitação já foi analisada.');
+  }
+
+  if (
+    status === 'Aprovado' &&
+    ['Ajuste de Ponto', 'Justificativa'].includes(solicitacao.tipo)
+  ) {
+    const tipo =
+      solicitacao.tipo === 'Justificativa'
+        ? 'justificativa'
+        : solicitacao.tipoRegistro;
+
     if (!['entrada', 'saida', 'justificativa'].includes(tipo)) {
-      throw new Error('A solicitação não contém um tipo de registro válido.');
+      throw new Error(
+        'A solicitação não contém um tipo de registro válido.'
+      );
     }
+
+    const registroId = `sol-${id}`;
+
     const registro = {
-      id: `sol-${id}`,
-      employee_id: solicitacao.employeeId,
+      id: registroId,
+      employee_id: String(solicitacao.employeeId),
+      company_id: companyId,
+
       data: {
-        id: `sol-${id}`,
-        idEmpregado: solicitacao.employeeId,
+        id: registroId,
+        idEmpregado: String(solicitacao.employeeId),
         tipo,
         dataHora: `${solicitacao.data}T${solicitacao.horario || '12:00'}:00`,
         localizacao: null,
@@ -296,121 +608,416 @@ export async function decidirSolicitacao(id, status) {
         origem: 'solicitacao_aprovada',
       },
     };
-    const { error: recordError } = await client.from('time_records').upsert(registro, { onConflict: 'id' });
-    if (recordError) throw new Error(`Solicitação não aprovada: não foi possível registrar o ponto. ${recordError.message}`);
-    registrosCache = [...registrosCache.filter((item) => item.id !== registro.id), registro.data];
+
+    const { error: recordError } = await client
+      .from('time_records')
+      .upsert(registro, { onConflict: 'id' });
+
+    if (recordError) {
+      throw new Error(
+        `Solicitação não aprovada: não foi possível registrar o ponto. ${recordError.message}`
+      );
+    }
+
+    registrosCache = [
+      ...registrosCache.filter(
+        (item) => String(item.id) !== String(registroId)
+      ),
+      {
+        ...registro.data,
+        companyId,
+      },
+    ];
   }
 
   const { data, error } = await client
     .from('requests')
-    .update({ data: { ...solicitacao, status } })
+    .update({
+      data: {
+        ...solicitacao,
+        status,
+      },
+    })
     .eq('id', String(id))
+    .eq('company_id', companyId)
     .eq('data->>status', 'Pendente')
     .select('id')
     .maybeSingle();
-  if (error) throw new Error(`Não foi possível atualizar a solicitação: ${error.message}`);
-  if (!data) throw new Error('A solicitação já foi analisada em outra sessão. Atualize a página.');
+
+  if (error) {
+    throw new Error(
+      `Não foi possível atualizar a solicitação: ${error.message}`
+    );
+  }
+
+  if (!data) {
+    throw new Error(
+      'A solicitação já foi analisada em outra sessão. Atualize a página.'
+    );
+  }
 
   solicitacoesCache = solicitacoesCache.map((item) =>
-    item.id === id ? { ...item, status } : item
+    String(item.id) === String(id)
+      ? { ...item, status }
+      : item
   );
-  return solicitacoesCache.find((item) => item.id === id);
+
+  return solicitacoesCache.find(
+    (item) => String(item.id) === String(id)
+  );
 }
 
+/* =========================================================
+   ATIVIDADES
+========================================================= */
+
 export function getAtividades(employeeId) {
-  return atividadesCache.filter((item) => item.employeeId === employeeId);
+  if (employeeId === undefined) {
+    return [...atividadesCache];
+  }
+
+  return atividadesCache.filter(
+    (item) => String(item.employeeId) === String(employeeId)
+  );
 }
 
 export async function addAtividade(employeeId, data) {
   const client = requireSupabase();
-  const id = `${Date.now()}${Math.random().toString(36).slice(2, 8)}`;
-  const row = { id, employee_id: String(employeeId), data };
-  const { error } = await client.from('activities').insert(row);
-  if (error) throw new Error(`Não foi possível registrar a atividade: ${error.message}`);
-  const item = { ...row.data, id, employeeId: String(employeeId) };
+  const { companyId } = await obterContextoEmpresa();
+
+  const id = gerarId();
+
+  const row = {
+    id,
+    employee_id: String(employeeId),
+    company_id: companyId,
+    data,
+  };
+
+  const { error } = await client
+    .from('activities')
+    .insert(row);
+
+  if (error) {
+    throw new Error(
+      `Não foi possível registrar a atividade: ${error.message}`
+    );
+  }
+
+  const item = {
+    ...data,
+    id,
+    employeeId: String(employeeId),
+    companyId,
+  };
+
   atividadesCache = [item, ...atividadesCache];
+
   return item;
 }
 
+/* =========================================================
+   EMPREGADOS
+========================================================= */
+
 export function getEmpregados() {
-  return empregadosCache;
+  return [...empregadosCache];
 }
 
 export async function saveEmpregados(lista) {
   const client = requireSupabase();
-  const { error } = await client.from('employees').upsert(
-    lista.map(({ id, ...data }) => ({ id: String(id), data })),
-    { onConflict: 'id' }
-  );
-  if (error) throw new Error(`Não foi possível salvar o perfil: ${error.message}`);
-  empregadosCache = lista;
+  const { companyId } = await obterContextoEmpresa();
+
+  if (!Array.isArray(lista)) {
+    throw new Error('A lista de colaboradores é inválida.');
+  }
+
+  const linhas = lista.map((emp) => {
+    const authUserId = emp.authUserId || emp.auth_user_id || null;
+
+    return {
+      id: String(emp.id),
+      company_id: companyId,
+      auth_user_id: authUserId,
+      data: limparDadosSensíveis(emp),
+    };
+  });
+
+  const { error } = await client
+    .from('employees')
+    .upsert(linhas, { onConflict: 'id' });
+
+  if (error) {
+    throw new Error(
+      `Não foi possível salvar os colaboradores: ${error.message}`
+    );
+  }
+
+  empregadosCache = lista.map((emp) => ({
+    ...emp,
+    companyId,
+  }));
 }
 
 export async function addEmpregado(emp) {
   const client = requireSupabase();
-  const novo = {
-    ...emp,
-    id: Date.now().toString(),
-    ativo: true,
-    dataAdmissao: new Date().toISOString().slice(0, 10),
-  };
-  delete novo.senha;
-  const { id, ...profileData } = novo;
+  const { companyId } = await obterContextoEmpresa();
 
-  const { error } = await client.from('employee_invites').insert({
-    id,
-    email: novo.email.trim().toLowerCase(),
-    data: profileData,
-  });
-  if (error) throw new Error(`Não foi possível criar o convite: ${error.message}`);
-  empregadosCache = [...empregadosCache, novo];
+  if (!emp?.nome || !emp?.email) {
+    throw new Error('Informe o nome e o e-mail do colaborador.');
+  }
+
+  const role = emp.admin ? 'admin' : 'employee';
+
+  const body = {
+    full_name: String(emp.nome).trim(),
+    email: String(emp.email).trim().toLowerCase(),
+    cpf: String(emp.cpf || '').replace(/\D/g, ''),
+    phone: String(emp.telefone || '').trim(),
+    position: String(emp.cargo || '').trim(),
+    matricula: String(emp.matricula || '').trim(),
+    role,
+    work_location_mode: emp.work_location_mode || 'mixed',
+    jornada: emp.jornada,
+  };
+
+  const { data, error } = await client.functions.invoke(
+    'invite-employee',
+    { body }
+  );
+
+  if (error) {
+    throw new Error(await obterMensagemErroFuncao(error));
+  }
+
+  if (!data?.success || !data.employee) {
+    throw new Error(
+      data?.error || 'Não foi possível criar o convite do colaborador.'
+    );
+  }
+
+  const novo = {
+    ...data.employee,
+    id: data.employee.id,
+    authUserId: data.employee.auth_user_id || data.employee.id,
+    companyId,
+    company_id: companyId,
+    nome: data.employee.nome || body.full_name,
+    cargo: data.employee.cargo || body.position,
+    matricula: data.employee.matricula || body.matricula,
+    cpf: data.employee.cpf || body.cpf,
+    email: data.employee.email || body.email,
+    telefone: data.employee.telefone || body.phone,
+    admin: data.employee.admin ?? (role === 'admin'),
+    ativo: true,
+    jornada: data.employee.jornada || emp.jornada,
+  };
+
+  empregadosCache = [
+    ...empregadosCache.filter(
+      (item) => String(item.id) !== String(novo.id)
+    ),
+    novo,
+  ];
+
   return novo;
 }
 
 export async function updateEmpregado(id, dados) {
-  const idx = empregadosCache.findIndex((emp) => emp.id === id);
-  if (idx === -1) return null;
-
-  const atualizado = { ...empregadosCache[idx], ...dados };
-  delete atualizado.senha;
   const client = requireSupabase();
-  const { error } = await client.from('employees')
-    .update({ data: Object.fromEntries(Object.entries(atualizado).filter(([key]) => key !== 'id')) })
-    .eq('id', String(id));
-  if (error) throw new Error(`Não foi possível atualizar o perfil: ${error.message}`);
+  const contexto = await obterContextoEmpresa();
+
+  const idx = empregadosCache.findIndex(
+    (emp) => String(emp.id) === String(id)
+  );
+
+  if (idx === -1) {
+    throw new Error('Colaborador não encontrado na empresa atual.');
+  }
+
+  const original = empregadosCache[idx];
+
+  if (String(original.companyId || original.company_id) !== String(contexto.companyId)) {
+    throw new Error('Este colaborador não pertence à empresa atual.');
+  }
+
+  const atualizado = {
+    ...original,
+    ...dados,
+  };
+
+  const legado = limparDadosSensíveis(atualizado);
+  legado.ativo = atualizado.ativo !== false;
+
+  const { error: employeeError } = await client
+    .from('employees')
+    .update({ data: legado })
+    .eq('id', String(id))
+    .eq('company_id', contexto.companyId);
+
+  if (employeeError) {
+    throw new Error(
+      `Não foi possível atualizar os dados do colaborador: ${employeeError.message}`
+    );
+  }
+
+  const authUserId = original.authUserId || original.auth_user_id;
+
+  if (
+    authUserId &&
+    ['owner', 'admin'].includes(contexto.role)
+  ) {
+    const papelAtual = original.role || 'employee';
+
+    // O proprietário principal nunca é rebaixado pelo formulário comum.
+    const novoPapel =
+      papelAtual === 'owner'
+        ? 'owner'
+        : papelAtual === 'hr'
+          ? 'hr'
+          : atualizado.admin
+            ? 'admin'
+            : 'employee';
+
+    const profileUpdate = {
+      full_name: String(atualizado.nome || '').trim(),
+      position: String(atualizado.cargo || '').trim(),
+      cpf: String(atualizado.cpf || '').replace(/\D/g, '') || null,
+      phone: String(atualizado.telefone || '').trim() || null,
+      role: novoPapel,
+    };
+
+    const { error: profileError } = await client
+      .from('profiles')
+      .update(profileUpdate)
+      .eq('id', authUserId)
+      .eq('company_id', contexto.companyId);
+
+    if (profileError) {
+      throw new Error(
+        `Os dados básicos foram salvos, mas não foi possível atualizar o perfil oficial: ${profileError.message}`
+      );
+    }
+
+    atualizado.role = novoPapel;
+    atualizado.authUserId = authUserId;
+    atualizado.companyId = contexto.companyId;
+  }
 
   empregadosCache[idx] = atualizado;
+
   return atualizado;
 }
 
 export async function deleteEmpregado(id) {
   const client = requireSupabase();
-  const { error } = await client.from('employees').delete().eq('id', String(id));
-  if (error) throw new Error(`Não foi possível remover o colaborador: ${error.message}`);
-  empregadosCache = empregadosCache.filter((emp) => emp.id !== id);
+  const contexto = await obterContextoEmpresa();
+
+  const idx = empregadosCache.findIndex(
+    (emp) => String(emp.id) === String(id)
+  );
+
+  if (idx === -1) {
+    throw new Error('Colaborador não encontrado.');
+  }
+
+  const original = empregadosCache[idx];
+
+  if (String(original.companyId || original.company_id) !== String(contexto.companyId)) {
+    throw new Error('Este colaborador não pertence à empresa atual.');
+  }
+
+  const authUserId = original.authUserId || original.auth_user_id;
+
+  if (original.role === 'owner') {
+    throw new Error('O proprietário principal não pode ser removido por esta tela.');
+  }
+
+  const dados = limparDadosSensíveis(original);
+  dados.ativo = false;
+
+  // Preserva o histórico e desativa o acesso, em vez de apagar registros.
+  const { error: employeeError } = await client
+    .from('employees')
+    .update({ data: dados })
+    .eq('id', String(id))
+    .eq('company_id', contexto.companyId);
+
+  if (employeeError) {
+    throw new Error(
+      `Não foi possível desativar o colaborador: ${employeeError.message}`
+    );
+  }
+
+  if (authUserId) {
+    const { error: profileError } = await client
+      .from('profiles')
+      .update({ active: false })
+      .eq('id', authUserId)
+      .eq('company_id', contexto.companyId);
+
+    if (profileError) {
+      throw new Error(
+        `O cadastro foi desativado, mas não foi possível bloquear o perfil de acesso: ${profileError.message}`
+      );
+    }
+  }
+
+  empregadosCache[idx] = {
+    ...original,
+    ativo: false,
+    active: false,
+  };
+
+  return empregadosCache[idx];
 }
 
+/* =========================================================
+   REGISTROS ANTIGOS DE PONTO
+========================================================= */
+
 export function getRegistros() {
-  return registrosCache;
+  return [...registrosCache];
 }
 
 export async function addRegistro(reg) {
   const client = requireSupabase();
+  const { companyId } = await obterContextoEmpresa();
+
   const novo = {
     ...reg,
-    id: Date.now().toString() + Math.random().toString(36).slice(2, 8),
+    id: gerarId(),
   };
-  const { error } = await client.from('time_records').insert({
-    id: novo.id,
-    employee_id: String(novo.idEmpregado),
-    data: novo,
-  });
-  if (error) throw new Error(`Não foi possível salvar o ponto: ${error.message}`);
 
-  registrosCache = [...registrosCache, novo];
+  const { error } = await client
+    .from('time_records')
+    .insert({
+      id: novo.id,
+      employee_id: String(novo.idEmpregado),
+      company_id: companyId,
+      data: novo,
+    });
+
+  if (error) {
+    throw new Error(
+      `Não foi possível salvar o ponto: ${error.message}`
+    );
+  }
+
+  registrosCache = [
+    ...registrosCache,
+    {
+      ...novo,
+      companyId,
+    },
+  ];
+
   return novo;
 }
 
+/* =========================================================
+   MARCAÇÕES OFICIAIS COM FOTO E GPS
+========================================================= */
 
 function dataUrlParaBlob(dataUrl) {
   const partes = String(dataUrl).match(
@@ -442,9 +1049,10 @@ export async function addAttendanceRecord({
 }) {
   const client = requireSupabase();
 
-  // Confirma a identidade real da sessão Supabase.
-  const { data: authData, error: authError } =
-    await client.auth.getUser();
+  const {
+    data: authData,
+    error: authError,
+  } = await client.auth.getUser();
 
   if (authError || !authData.user) {
     throw new Error('Sua sessão expirou. Entre novamente.');
@@ -452,34 +1060,43 @@ export async function addAttendanceRecord({
 
   const user = authData.user;
 
-  // Confirma a empresa e a situação do perfil autenticado.
   const { data: profile, error: profileError } = await client
     .from('profiles')
-    .select('id, company_id, active')
+    .select('id,company_id,active')
     .eq('id', user.id)
     .maybeSingle();
 
   if (profileError) {
-    throw new Error('Erro ao consultar o perfil: ' + profileError.message);
+    throw new Error(
+      `Erro ao consultar o perfil: ${profileError.message}`
+    );
   }
 
-  if (!profile || !profile.active) {
-    throw new Error('Perfil não encontrado ou inativo.');
+  if (!profile || !profile.active || !profile.company_id) {
+    throw new Error('Perfil não encontrado, inativo ou sem empresa vinculada.');
   }
 
-  // Confirma que o cadastro do funcionário pertence à sessão atual.
   const { data: employee, error: employeeError } = await client
     .from('employees')
-    .select('id, auth_user_id')
+    .select('id,auth_user_id,company_id')
     .eq('auth_user_id', user.id)
+    .eq('company_id', profile.company_id)
     .maybeSingle();
 
   if (employeeError) {
-    throw new Error('Erro ao conferir o funcionário: ' + employeeError.message);
+    throw new Error(
+      `Erro ao conferir o funcionário: ${employeeError.message}`
+    );
   }
 
-  if (!employee || String(employee.id) !== String(employeeId)) {
-    throw new Error('O funcionário não corresponde ao usuário autenticado.');
+  if (
+    !employee ||
+    String(employee.id) !== String(employeeId) ||
+    String(employee.auth_user_id) !== String(user.id)
+  ) {
+    throw new Error(
+      'O funcionário não corresponde ao usuário autenticado.'
+    );
   }
 
   const markType = TIPO_MARCA_APP_PARA_BANCO[tipo];
@@ -511,11 +1128,24 @@ export async function addAttendanceRecord({
 
   const fotoBlob = dataUrlParaBlob(fotoDataUrl);
 
-  if (fotoBlob.size === 0 || fotoBlob.size > 8 * 1024 * 1024) {
+  if (
+    fotoBlob.size === 0 ||
+    fotoBlob.size > 8 * 1024 * 1024
+  ) {
     throw new Error('A fotografia está vazia ou ultrapassa 8 MB.');
   }
 
-  const requestId = crypto.randomUUID();
+  const tiposPermitidos = [
+    'image/jpeg',
+    'image/png',
+    'image/webp',
+  ];
+
+  if (!tiposPermitidos.includes(fotoBlob.type)) {
+    throw new Error('Formato de fotografia não permitido.');
+  }
+
+  const requestId = gerarId();
 
   const partesData = new Intl.DateTimeFormat('en-US', {
     timeZone: 'America/Bahia',
@@ -526,28 +1156,33 @@ export async function addAttendanceRecord({
   const ano = partesData.find((p) => p.type === 'year').value;
   const mes = partesData.find((p) => p.type === 'month').value;
 
-  const photoPath =
-    `${profile.company_id}/${user.id}/${ano}/${mes}/${requestId}.jpg`;
+  const extensao = fotoBlob.type === 'image/png'
+    ? 'png'
+    : fotoBlob.type === 'image/webp'
+      ? 'webp'
+      : 'jpg';
 
-  // Primeiro envia a fotografia ao bucket privado.
+  const photoPath =
+    `${profile.company_id}/${user.id}/${ano}/${mes}/${requestId}.${extensao}`;
+
   const { error: uploadError } = await client.storage
     .from(ATTENDANCE_BUCKET)
     .upload(photoPath, fotoBlob, {
-      contentType: fotoBlob.type || 'image/jpeg',
+      contentType: fotoBlob.type,
       cacheControl: '3600',
       upsert: false,
     });
 
   if (uploadError) {
     throw new Error(
-      'Não foi possível enviar a fotografia: ' + uploadError.message
+      `Não foi possível enviar a fotografia: ${uploadError.message}`
     );
   }
 
-  // O trigger do banco gera NSR, horário e hash.
   const { data: record, error: recordError } = await client
     .from('attendance_records')
     .insert({
+      company_id: profile.company_id,
       employee_id: user.id,
       mark_type: markType,
       location_lat: latitude,
@@ -557,7 +1192,7 @@ export async function addAttendanceRecord({
       client_request_id: requestId,
       collector_id: Capacitor.isNativePlatform()
         ? 'rfn-android'
-        : 'rfn-pwa',
+        : 'rfn-desktop',
       device_label: dispositivo || navigator.userAgent,
       device_platform: Capacitor.getPlatform(),
       app_version: '1.0.0',
@@ -565,6 +1200,7 @@ export async function addAttendanceRecord({
     .select(`
       id,
       nsr,
+      company_id,
       mark_type,
       marked_at,
       received_at,
@@ -584,41 +1220,53 @@ export async function addAttendanceRecord({
     );
   }
 
-  // Gera URL temporária para exibir a foto no histórico.
   let fotoUrl = null;
 
-  const { data: signedData, error: signedError } = await client.storage
+  const {
+    data: signedData,
+    error: signedError,
+  } = await client.storage
     .from(ATTENDANCE_BUCKET)
     .createSignedUrl(photoPath, 3600);
 
   if (!signedError) {
     fotoUrl = signedData?.signedUrl || null;
   } else {
-    console.warn('Não foi possível gerar URL da foto:', signedError);
+    console.warn(
+      'Não foi possível gerar URL da fotografia:',
+      signedError
+    );
   }
 
-  // Adapta o registro oficial ao formato que o painel React já utiliza.
   const item = {
     id: record.id,
     idEmpregado: String(employee.id),
+    companyId: record.company_id,
+
     tipo,
     dataHora: record.marked_at,
+
     localizacao: {
       lat: Number(record.location_lat),
       lng: Number(record.location_lng),
       acc: Number(record.location_accuracy_m),
     },
+
     foto: fotoUrl,
     fotoPath: record.photo_path,
+
     justificativa: null,
     nsr: record.nsr,
     recordHash: record.record_hash,
     origem: 'attendance_records',
-    dispositivo: record.device_label,
+    dispositivo: dispositivo || navigator.userAgent,
   };
 
-  registrosCache = [...registrosCache, item].sort(
-    (a, b) => a.dataHora.localeCompare(b.dataHora)
+  registrosCache = [
+    ...registrosCache,
+    item,
+  ].sort((a, b) =>
+    String(a.dataHora).localeCompare(String(b.dataHora))
   );
 
   return item;
@@ -626,32 +1274,78 @@ export async function addAttendanceRecord({
 
 export function getRegistrosPorEmpregado(idEmp, mesAno) {
   return registrosCache.filter((reg) =>
-    reg.idEmpregado === idEmp && reg.dataHora.startsWith(mesAno)
+    String(reg.idEmpregado) === String(idEmp) &&
+    String(reg.dataHora || '').startsWith(mesAno)
   );
 }
 
+/* =========================================================
+   FERIADOS PERSONALIZADOS
+========================================================= */
+
 export function getFeriadosCustom() {
-  return feriadosCache;
+  return [...feriadosCache];
 }
 
 export async function addFeriadoCustom(feriado) {
   const client = requireSupabase();
-  const novo = { ...feriado, id: Date.now().toString() };
-  const { error } = await client.from('custom_holidays').insert({
-    id: novo.id,
-    data: novo,
-  });
-  if (error) throw new Error(`Não foi possível salvar o feriado: ${error.message}`);
-  feriadosCache = [...feriadosCache, novo];
+  const { companyId } = await obterContextoEmpresa();
+
+  const novo = {
+    ...feriado,
+    id: gerarId(),
+    companyId,
+  };
+
+  const { error } = await client
+    .from('custom_holidays')
+    .insert({
+      id: novo.id,
+      company_id: companyId,
+      data: {
+        nome: novo.nome,
+        data: novo.data,
+      },
+    });
+
+  if (error) {
+    throw new Error(
+      `Não foi possível salvar o feriado: ${error.message}`
+    );
+  }
+
+  feriadosCache = [
+    ...feriadosCache,
+    novo,
+  ];
+
   return novo;
 }
 
 export async function removeFeriadoCustom(id) {
   const client = requireSupabase();
-  const { error } = await client.from('custom_holidays').delete().eq('id', String(id));
-  if (error) throw new Error(`Não foi possível remover o feriado: ${error.message}`);
-  feriadosCache = feriadosCache.filter((feriado) => feriado.id !== id);
+  const { companyId } = await obterContextoEmpresa();
+
+  const { error } = await client
+    .from('custom_holidays')
+    .delete()
+    .eq('id', String(id))
+    .eq('company_id', companyId);
+
+  if (error) {
+    throw new Error(
+      `Não foi possível remover o feriado: ${error.message}`
+    );
+  }
+
+  feriadosCache = feriadosCache.filter(
+    (feriado) => String(feriado.id) !== String(id)
+  );
 }
+
+/* =========================================================
+   LIMPEZA DE SESSÃO E CACHE
+========================================================= */
 
 export function clearDB() {
   empregadosCache = [];
@@ -659,6 +1353,9 @@ export function clearDB() {
   feriadosCache = [];
   solicitacoesCache = [];
   atividadesCache = [];
+
+  localStorage.removeItem('ponto.companyId');
+
   clearLegacyStorage();
 }
 
