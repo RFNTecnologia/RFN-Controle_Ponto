@@ -42,21 +42,73 @@ function clearLegacyStorage() {
   ].forEach((key) => localStorage.removeItem(key));
 }
 
+
 export async function getProfileForUser(userId) {
   const client = requireSupabase();
-  const { data, error } = await client
+
+  // O perfil oficial determina a empresa, o papel e o acesso.
+  const { data: profile, error: profileError } = await client
+    .from('profiles')
+    .select(`
+      id,
+      company_id,
+      role,
+      full_name,
+      cpf,
+      phone,
+      email,
+      position,
+      active,
+      requires_password_setup
+    `)
+    .eq('id', userId)
+    .maybeSingle();
+
+  if (profileError) {
+    throw new Error(`Não foi possível carregar o perfil: ${profileError.message}`);
+  }
+
+  if (!profile) return null;
+
+  // Mantém compatibilidade com os componentes React existentes.
+  const { data: employee, error: employeeError } = await client
     .from('employees')
-    .select('id,data')
+    .select('id,data,auth_user_id')
     .eq('auth_user_id', userId)
     .maybeSingle();
 
-  if (error) throw new Error(`Não foi possível carregar o perfil: ${error.message}`);
-  if (!data) return null;
-  const profile = { ...data.data };
-  delete profile.id;
-  delete profile.senha;
-  return { ...profile, id: data.id };
+  if (employeeError) {
+    throw new Error(`Não foi possível carregar os dados do colaborador: ${employeeError.message}`);
+  }
+
+  const dados = employee?.data || {};
+  const papel = profile.role;
+
+  return {
+    ...dados,
+    id: employee?.id || profile.id,
+    authUserId: profile.id,
+
+    nome: dados.nome || profile.full_name || '',
+    cargo: dados.cargo || profile.position || '',
+    matricula: dados.matricula || '',
+    cpf: dados.cpf || profile.cpf || '',
+    email: profile.email || dados.email || '',
+    telefone: profile.phone || dados.telefone || '',
+
+    admin: ['owner', 'admin', 'hr'].includes(papel),
+    role: papel,
+
+    companyId: profile.company_id,
+    company_id: profile.company_id,
+
+    ativo: profile.active,
+    active: profile.active,
+
+    requiresPasswordSetup: profile.requires_password_setup,
+  };
 }
+
 
 export async function initDB() {
   clearLegacyStorage();
