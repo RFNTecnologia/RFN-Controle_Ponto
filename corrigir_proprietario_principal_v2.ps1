@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 
 $storagePath = Join-Path (Get-Location) 'src/data/storage.js'
 $adminPath = Join-Path (Get-Location) 'src/components/Admin.jsx'
@@ -141,15 +141,16 @@ $new = @'
 '@
 $storage = Replace-ExactlyOnce $storage $old $new 'guardar papel oficial no cache do novo colaborador'
 
-$old = @'
-  const atualizado = {
-    ...original,
-    ...dados,
-  };
-
-  const legado = limparDadosSensíveis(atualizado);
-'@
-$new = @'
+# Aceita as duas variantes encontradas no arquivo local:
+#   const atualizado = { ...dados };
+#   const atualizado = { ...original, ...dados };
+# Sempre preserva os dados originais antes de aplicar as alterações do formulário.
+$pattern = '(?s)  const atualizado = \{\s*(?:\.\.\.original,\s*)?\.\.\.dados,\s*\};\s*(?=  const legado = limparDadosSensíveis\(atualizado\);)'
+$patternMatches = [regex]::Matches($storage, $pattern)
+if ($patternMatches.Count -ne 1) {
+    throw "Não foi possível proteger o proprietário na camada de dados: esperado 1 bloco de atualização, encontrado $($patternMatches.Count). Nenhum arquivo foi gravado."
+}
+$replacement = @'
   if (
     original.role === 'owner' &&
     (dados.ativo === false || dados.admin === false)
@@ -162,9 +163,9 @@ $new = @'
     ...dados,
   };
 
-  const legado = limparDadosSensíveis(atualizado);
 '@
-$storage = Replace-ExactlyOnce $storage $old $new 'impedir desativação ou rebaixamento do proprietário na camada de dados'
+$storageRegex = [regex]::new($pattern)
+$storage = $storageRegex.Replace($storage, [System.Text.RegularExpressions.MatchEvaluator]{ param($match) $replacement }, 1)
 
 # ---------- Admin.jsx: apresentar e proteger o proprietário ----------
 $old = @'
