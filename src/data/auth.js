@@ -10,36 +10,6 @@ function requireSupabase() {
   return supabase;
 }
 
-async function concluirPrimeiroAcesso(password) {
-  const client = requireSupabase();
-
-  const { data, error } = await client.functions.invoke(
-    'complete-employee-setup',
-    {
-      body: { password },
-    }
-  );
-
-  if (error) {
-    let mensagem = error.message;
-
-    try {
-      const resposta = await error.context?.json();
-      if (resposta?.error) mensagem = resposta.error;
-    } catch {
-      // Mantém a mensagem original.
-    }
-
-    throw new Error(mensagem);
-  }
-
-  if (!data?.success) {
-    throw new Error(data?.error || 'Não foi possível concluir o primeiro acesso.');
-  }
-
-  return data;
-}
-
 function validarSenha(password) {
   if (
     typeof password !== 'string' ||
@@ -55,20 +25,71 @@ function validarSenha(password) {
   }
 }
 
-export async function loadAuthenticatedProfile(userId) {
+async function concluirPrimeiroAcesso(password) {
   const client = requireSupabase();
+
+  const { data, error } = await client.functions.invoke(
+    'complete-employee-setup',
+    {
+      body: { password },
+    }
+  );
+
+  if (error) {
+    let mensagem = error.message;
+
+    try {
+      const resposta = await error.context?.json();
+
+      if (resposta?.error) {
+        mensagem = resposta.error;
+      }
+    } catch {
+      // Mantém a mensagem original.
+    }
+
+    throw new Error(mensagem);
+  }
+
+  if (!data?.success) {
+    throw new Error(
+      data?.error || 'Não foi possível concluir o primeiro acesso.'
+    );
+  }
+
+  return data;
+}
+
+export async function loadAuthenticatedProfile(userId) {
+  requireSupabase();
 
   const profile = await getProfileForUser(userId);
 
   if (!profile || profile.ativo !== true) {
     await signOut();
+
     throw new Error(
       'Este usuário não possui um perfil ativo. Fale com o administrador.'
     );
   }
 
-  // Identifica a empresa antes de carregar as configurações.
-  localStorage.setItem('ponto.companyId', profile.companyId);
+  // Primeiro acesso: não carrega os dados da empresa
+  // antes da configuração obrigatória da senha.
+  if (profile.requiresPasswordSetup === true) {
+    clearDB();
+
+    localStorage.setItem(
+      'ponto.companyId',
+      profile.companyId
+    );
+
+    return profile;
+  }
+
+  localStorage.setItem(
+    'ponto.companyId',
+    profile.companyId
+  );
 
   await initDB();
 
@@ -87,16 +108,20 @@ export async function signInWithEmail(email, password) {
     throw new Error('E-mail ou senha incorretos.');
   }
 
+  if (!data.user) {
+    throw new Error('Não foi possível identificar o usuário autenticado.');
+  }
+
   return loadAuthenticatedProfile(data.user.id);
 }
 
+// Mantida para compatibilidade com chamadas antigas.
+// A conta não é criada pelo aplicativo: ela precisa vir de um convite.
 export async function signUpWithInvite(email, password) {
   const client = requireSupabase();
 
   validarSenha(password);
 
-  // A conta precisa ter sido criada pelo convite enviado
-  // pelo administrador da empresa.
   const { data: authData, error: authError } =
     await client.auth.getUser();
 
@@ -106,7 +131,10 @@ export async function signUpWithInvite(email, password) {
     );
   }
 
-  const emailAutenticado = (authData.user.email || '').toLowerCase();
+  const emailAutenticado = (
+    authData.user.email || ''
+  ).toLowerCase();
+
   const emailInformado = email.trim().toLowerCase();
 
   if (emailAutenticado !== emailInformado) {
@@ -117,7 +145,9 @@ export async function signUpWithInvite(email, password) {
 
   await concluirPrimeiroAcesso(password);
 
-  const profile = await loadAuthenticatedProfile(authData.user.id);
+  const profile = await loadAuthenticatedProfile(
+    authData.user.id
+  );
 
   return {
     profile,
@@ -145,8 +175,10 @@ export async function updatePassword(password) {
 
   const client = requireSupabase();
 
-  const { data: authData, error: authError } =
-    await client.auth.getUser();
+  const {
+    data: authData,
+    error: authError,
+  } = await client.auth.getUser();
 
   if (authError || !authData.user) {
     throw new Error('Sua sessão expirou. Entre novamente.');
@@ -159,14 +191,16 @@ export async function updatePassword(password) {
     .maybeSingle();
 
   if (profileError) {
-    throw new Error(`Não foi possível verificar o perfil: ${profileError.message}`);
+    throw new Error(
+      `Não foi possível verificar o perfil: ${profileError.message}`
+    );
   }
 
   if (!profile) {
     throw new Error('Perfil não encontrado.');
   }
 
-  if (profile.requires_password_setup) {
+  if (profile.requires_password_setup === true) {
     await concluirPrimeiroAcesso(password);
     return;
   }
@@ -185,7 +219,9 @@ export async function signOut() {
     const { error } = await supabase.auth.signOut();
 
     if (error) {
-      throw new Error(`Não foi possível encerrar a sessão: ${error.message}`);
+      throw new Error(
+        `Não foi possível encerrar a sessão: ${error.message}`
+      );
     }
   }
 
