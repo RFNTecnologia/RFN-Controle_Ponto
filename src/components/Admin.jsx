@@ -275,7 +275,7 @@ export default function Admin({ onLogout }) {
       cpf: emp.cpf || '',
       email: emp.email || '',
       telefone: emp.telefone || '',
-      admin: Boolean(emp.admin),
+      admin: ['owner', 'admin', 'hr'].includes(emp.role) || Boolean(emp.admin),
       jornada: {
         ...jornadaAtual,
         diasSemana: [...jornadaAtual.diasSemana],
@@ -289,6 +289,13 @@ export default function Admin({ onLogout }) {
   };
 
   const remover = async (id) => {
+    const alvo = empregados.find((emp) => String(emp.id) === String(id));
+
+    if (alvo?.role === 'owner' || alvo?.isOwner === true) {
+      setSaveError('O administrador principal da empresa não pode ser removido.');
+      return;
+    }
+
     if (window.confirm('Remover este colaborador?')) {
       try {
         await deleteEmpregado(id);
@@ -538,10 +545,16 @@ export default function Admin({ onLogout }) {
 
                   <div className="form-group">
                     <label>Tipo</label>
-                    <div className="btn-group">
-                      <button type="button" className={`btn-radio ${!form.admin ? 'active' : ''}`} onClick={() => setForm({ ...form, admin: false })}>Funcionário</button>
-                      <button type="button" className={`btn-radio ${form.admin ? 'active' : ''}`} onClick={() => setForm({ ...form, admin: true })}>Administrador</button>
-                    </div>
+                    {editId && empregados.find((emp) => String(emp.id) === String(editId))?.role === 'owner' ? (
+                      <p className="text-muted">
+                        Proprietário principal — papel protegido e não pode ser alterado por este formulário.
+                      </p>
+                    ) : (
+                      <div className="btn-group">
+                        <button type="button" className={`btn-radio ${!form.admin ? 'active' : ''}`} onClick={() => setForm({ ...form, admin: false })}>Funcionário</button>
+                        <button type="button" className={`btn-radio ${form.admin ? 'active' : ''}`} onClick={() => setForm({ ...form, admin: true })}>Administrador</button>
+                      </div>
+                    )}
                   </div>
                   <div className="modal-actions">
                     <button type="button" className="btn-secondary" onClick={() => setShowForm(false)}>Cancelar</button>
@@ -580,11 +593,25 @@ export default function Admin({ onLogout }) {
                       <div>{nomeDiasTrabalho(jornada.diasSemana)}</div>
                       <small>{jornada.entrada}–{jornada.saida}</small>
                     </td>
-                    <td>{e.admin ? 'Admin' : 'Funcionário'}</td>
+                    <td>
+                      {e.role === 'owner'
+                        ? 'Proprietário principal'
+                        : e.role === 'admin'
+                          ? 'Administrador'
+                          : e.role === 'hr'
+                            ? 'Recursos Humanos'
+                            : 'Funcionário'}
+                    </td>
                     <td><span className="badge badge-ok">{e.ativo ? 'Ativo' : 'Inativo'}</span></td>
                     <td>
                       <button className="btn-small btn-secondary" onClick={() => editar(e)}>Editar</button>
-                      <button className="btn-small btn-danger" onClick={() => remover(e.id)}>Remover</button>
+                      {e.role === 'owner' || e.isOwner === true ? (
+                        <span className="text-muted" title="O proprietário principal não pode ser removido.">
+                          Protegido
+                        </span>
+                      ) : (
+                        <button className="btn-small btn-danger" onClick={() => remover(e.id)}>Remover</button>
+                      )}
                     </td>
                   </tr>
                 );

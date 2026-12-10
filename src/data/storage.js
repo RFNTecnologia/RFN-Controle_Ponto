@@ -245,6 +245,7 @@ export async function initDB() {
 
   const [
     employees,
+    profiles,
     records,
     holidays,
     attendanceRecords,
@@ -256,6 +257,11 @@ export async function initDB() {
     client
       .from('employees')
       .select('id,data,auth_user_id,company_id')
+      .eq('company_id', companyId),
+
+    client
+      .from('profiles')
+      .select('id,role,active,requires_password_setup')
       .eq('company_id', companyId),
 
     client
@@ -315,6 +321,7 @@ export async function initDB() {
 
   for (const result of [
     employees,
+    profiles,
     records,
     holidays,
     attendanceRecords,
@@ -330,17 +337,37 @@ export async function initDB() {
     }
   }
 
+  const perfisPorUsuario = new Map(
+    (profiles.data || []).map((profile) => [profile.id, profile])
+  );
+
   empregadosCache = (employees.data || []).map((row) => {
-    const dados = { ...row.data };
+    const dados = { ...(row.data || {}) };
+    const perfil = row.auth_user_id
+      ? perfisPorUsuario.get(row.auth_user_id)
+      : null;
 
     delete dados.id;
     delete dados.senha;
+    delete dados.auth_user_id;
+    delete dados.company_id;
+    delete dados.companyId;
+    delete dados.role;
+
+    // O papel oficial vem de profiles; o JSON legado não define privilégios.
+    const role = perfil?.role || 'employee';
+    const ativo = perfil ? perfil.active === true : dados.ativo !== false;
 
     return {
       ...dados,
       id: row.id,
       authUserId: row.auth_user_id,
       companyId: row.company_id,
+      role,
+      admin: ['owner', 'admin', 'hr'].includes(role),
+      isOwner: role === 'owner',
+      ativo,
+      active: ativo,
     };
   });
 
@@ -808,6 +835,8 @@ export async function addEmpregado(emp) {
     cpf: data.employee.cpf || body.cpf,
     email: data.employee.email || body.email,
     telefone: data.employee.telefone || body.phone,
+    role: data.employee.role || role,
+    isOwner: data.employee.role === 'owner',
     admin: data.employee.admin ?? (role === 'admin'),
     ativo: true,
     jornada: data.employee.jornada || emp.jornada,
@@ -841,11 +870,17 @@ export async function updateEmpregado(id, dados) {
     throw new Error('Este colaborador não pertence à empresa atual.');
   }
 
+  if (
+    original.role === 'owner' &&
+    (dados.ativo === false || dados.admin === false)
+  ) {
+    throw new Error('O proprietário principal não pode ser desativado ou rebaixado.');
+  }
+
   const atualizado = {
     ...original,
     ...dados,
   };
-
   const legado = limparDadosSensíveis(atualizado);
   legado.ativo = atualizado.ativo !== false;
 
